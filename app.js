@@ -733,7 +733,7 @@
     const exHtml = (chObj.examples || [])
       .map(
         (ex) =>
-          `<button class="ex-chip" data-search="${escapeHtml(ex.w)}" title="${escapeHtml(ex.w)} 검색">${escapeHtml(ex.w)} <small>(${escapeHtml(ex.r)})</small></button>`
+          `<button class="ex-chip" data-search="${escapeHtml(ex.w)}" title="${escapeHtml(ex.d ? `${ex.w}(${ex.r}) — ${ex.d}` : `${ex.w} 검색`)}">${escapeHtml(ex.w)} <small>(${escapeHtml(ex.r)})</small></button>`
       )
       .join("");
 

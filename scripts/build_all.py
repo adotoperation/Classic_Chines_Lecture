@@ -695,7 +695,38 @@ def load_libhangul():
     return readings, single_gloss, place_only, freq_map
 
 
-def match_level_pairs(char_objs, curated_list, readings, place_only, freq_map):
+def choose_standard_reading(w: str, readings: dict, krdict: dict, char_info: dict) -> str:
+    if w in krdict:
+        return krdict[w]["r"]
+    cands = readings.get(w, [])
+    if not cands:
+        return ""
+    if len(cands) == 1:
+        return cands[0][0]
+
+    def score_cand(item):
+        ko, gl = item
+        sc = 0
+        if gl in ("지명", "성씨", "인명", "옛지명", "방언"):
+            sc -= 50
+        for idx, ch in enumerate(w):
+            if idx < len(ko) and ch in char_info:
+                std_eum = char_info[ch]["eum"]
+                if ko[idx] == std_eum:
+                    sc += 10
+        return sc
+
+    return max(cands, key=score_cand)[0]
+
+
+def is_krdict_place_name(entry: dict) -> bool:
+    if entry.get("lvl", 0) > 0:
+        return False
+    d = entry.get("d", "")
+    return any(tok in d for tok in ("광역시", "특별시", "도의 하나", "시의 하나", "군의 하나", "나라의 하나", "주 이름", "옛 나라"))
+
+
+def match_level_pairs(char_objs, curated_list, readings, place_only, freq_map, krdict):
     char_map = {x["hanja"]: x for x in char_objs}
     char_set = set(char_map.keys())
     paired = {}
@@ -720,7 +751,7 @@ def match_level_pairs(char_objs, curated_list, readings, place_only, freq_map):
         if w[0] not in remaining_set or w[1] not in remaining_set:
             continue
         tier = sc // 1000000
-        ko = readings[w][0][0]
+        ko = choose_standard_reading(w, readings, krdict, char_map)
         u, v = (w[0], w[1]) if w[0] < w[1] else (w[1], w[0])
         if tier >= 5:
             if (u, v) not in edges or sc > edges[(u, v)][0]:
@@ -1015,6 +1046,11 @@ def main():
     strokes_all, dict_meta = collect_strokes_and_dicts(all_needed_chars)
     readings, single_gloss, place_only, freq_map = load_libhangul()
 
+    krdict_path = os.path.join(CACHE_DIR, "krdict_hanja.json")
+    if not os.path.exists(krdict_path):
+        raise FileNotFoundError(f"{krdict_path} not found. Run scripts/extract_krdict.py first.")
+    krdict = json.load(open(krdict_path, "r", encoding="utf-8"))
+
     # Attach metadata to 1800 Hanja
     char_info_1800 = {}
     for x in raw_1800:
@@ -1035,31 +1071,66 @@ def main():
     # Pair 1800 Hanja
     mid_chars = [x for x in raw_1800 if x["level"] == "middle"]
     high_chars = [x for x in raw_1800 if x["level"] == "high"]
-    mid_pairs = match_level_pairs(mid_chars, CURATED_MIDDLE, readings, place_only, freq_map)
-    high_pairs = match_level_pairs(high_chars, CURATED_HIGH, readings, place_only, freq_map)
+    mid_pairs = match_level_pairs(mid_chars, CURATED_MIDDLE, readings, place_only, freq_map, krdict)
+    high_pairs = match_level_pairs(high_chars, CURATED_HIGH, readings, place_only, freq_map, krdict)
 
     all_word_readings = {p["reading"] for p in (mid_pairs + high_pairs) if p["pairType"] == "word"}
     wikt_defs = batch_fetch_wiktionary(all_word_readings, "wikt_defs_cache.json")
 
     for p in mid_pairs + high_pairs:
         if p["pairType"] == "word" and not p["meaning"]:
-            m = extract_meaning_from_wikitext(wikt_defs.get(p["reading"], ""), p["word"])
-            if m:
-                p["meaning"] = m
+            kr_entry = krdict.get(p["word"])
+            if kr_entry and kr_entry.get("d"):
+                p["meaning"] = kr_entry["d"]
             else:
-                c1, c2 = char_info_1800[p["c1"]], char_info_1800[p["c2"]]
-                p["meaning"] = f"‘{c1['hun']}({c1['eum']})’와(과) ‘{c2['hun']}({c2['eum']})’의 뜻이 합쳐진 한자어입니다."
+                m = extract_meaning_from_wikitext(wikt_defs.get(p["reading"], ""), p["word"])
+                if m:
+                    p["meaning"] = m
+                else:
+                    c1, c2 = char_info_1800[p["c1"]], char_info_1800[p["c2"]]
+                    p["meaning"] = f"‘{c1['hun']}({c1['eum']})’와(과) ‘{c2['hun']}({c2['eum']})’의 뜻이 합쳐진 한자어입니다."
 
-    # Examples index
-    ex_index = collections.defaultdict(list)
-    for w, sc in sorted(freq_map.items(), key=lambda x: -x[1]):
-        if w in place_only or w[0] == w[1] or (sc // 1000000) < 5:
+    # Dictionary-verified Examples Index (1st: krdict 2-char, 2nd: krdict 3-char, 3rd: high-freq >=250 fallback)
+    kr_by_char = collections.defaultdict(list)
+    for w, entry in krdict.items():
+        if w in place_only or is_krdict_place_name(entry):
             continue
-        ko = readings[w][0][0]
-        if w[0] in all_needed_chars and len(ex_index[w[0]]) < 6:
-            ex_index[w[0]].append({"w": w, "r": ko})
-        if w[1] in all_needed_chars and len(ex_index[w[1]]) < 6:
-            ex_index[w[1]].append({"w": w, "r": ko})
+        if len(set(w)) == 1:
+            continue
+        freq_val = freq_map.get(w, 0) % 1000000
+        rank = (1 if len(w) == 2 else 0, entry.get("lvl", 0), freq_val)
+        for ch in set(w):
+            if ch in char_info_1800:
+                kr_by_char[ch].append((rank, entry))
+
+    ex_index = collections.defaultdict(list)
+    for ch in char_info_1800:
+        ranked = sorted(kr_by_char[ch], key=lambda x: x[0], reverse=True)
+        seen_w = set()
+        for _, entry in ranked:
+            if entry["w"] in seen_w:
+                continue
+            seen_w.add(entry["w"])
+            ex_index[ch].append({"w": entry["w"], "r": entry["r"], "d": entry.get("d", ""), "src": "krdict"})
+            if len(ex_index[ch]) >= 6:
+                break
+
+    # High-frequency fallback ONLY for chars with < 2 krdict examples
+    need_fallback = {ch for ch in char_info_1800 if len(ex_index[ch]) < 2}
+    if need_fallback:
+        for w, sc in sorted(freq_map.items(), key=lambda x: -x[1]):
+            if w in place_only or w in krdict or w[0] == w[1]:
+                continue
+            if (sc // 1000000) < 6 or (sc % 1000000) < 250:
+                continue
+            if w[0] not in need_fallback and w[1] not in need_fallback:
+                continue
+            ko = choose_standard_reading(w, readings, krdict, char_info_1800)
+            if not ko:
+                continue
+            for ch in (w[0], w[1]):
+                if ch in need_fallback and len(ex_index[ch]) < 2 and all(e["w"] != w for e in ex_index[ch]):
+                    ex_index[ch].append({"w": w, "r": ko, "d": "", "src": "freq-high"})
 
     def write_js(filename, var_name, obj):
         p = os.path.join(DATA_DIR, filename)
@@ -1080,7 +1151,8 @@ def main():
                 chars_detail = []
                 for ch in (p["c1"], p["c2"]):
                     ci = char_info_1800[ch]
-                    exs = [e for e in ex_index[ch] if e["w"] != p["word"]][:3] or ex_index[ch][:3]
+                    raw_exs = [e for e in ex_index[ch] if e["w"] != p["word"]][:3] or ex_index[ch][:3]
+                    exs = [{"w": e["w"], "r": e["r"], **({"d": e["d"]} if e.get("d") else {})} for e in raw_exs]
                     chars_detail.append({
                         "hanja": ch, "hun": ci["hun"], "eum": ci["eum"],
                         "altReadings": ci["altReadings"],

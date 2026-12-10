@@ -22,7 +22,14 @@ def main():
     st_cjm = load_js_global("strokes-cheonjamun.js", "window.STROKES_CHEONJAMUN = ")
     st_bas = load_js_global("strokes-basics.js", "window.STROKES_BASICS = ")
 
+    bad_words = {"白鮮", "川獵", "防川", "魚鮮", "尊影", "方響"}
+    total_ex = 0
+    with_def = 0
+    chars_with_ex = 0
+    sample_inspect = {}
+
     def check_level(ds, strokes, label):
+        nonlocal total_ex, with_def, chars_with_ex
         assert len(ds["days"]) == 45
         pairs = [p for d in ds["days"] for p in d["pairs"]]
         assert len(pairs) == 450
@@ -31,6 +38,7 @@ def main():
             assert len(d["pairs"]) == 10
             for p in d["pairs"]:
                 assert p["word"] and len(p["word"]) == 2 and p["reading"] and p["meaning"]
+                assert p["reading"] != "남펜"
                 for c in p["chars"]:
                     ch = c["hanja"]
                     chars.append(ch)
@@ -38,6 +46,16 @@ def main():
                     assert c["radical"] and c["radicalName"], f"Missing radical for {ch}"
                     sd = strokes[ch]
                     assert len(sd["s"]) == len(sd["m"]) == c["strokeCount"] > 0
+                    if c["examples"]:
+                        chars_with_ex += 1
+                    for ex in c["examples"]:
+                        total_ex += 1
+                        if ex.get("d"):
+                            with_def += 1
+                        assert ex["w"] not in bad_words, f"Forbidden archaic word {ex['w']} found on {ch}"
+                        assert ex["r"] != "남펜", f"Dialect reading 남펜 found on {ch}"
+                    if ch in {"鮮", "男", "川", "影", "響", "日", "月"}:
+                        sample_inspect[ch] = c["examples"]
         assert len(chars) == 900 and len(set(chars)) == 900
         return set(chars)
 
@@ -73,15 +91,15 @@ def main():
     assert v1["hanja4"] == "天地玄黃" and v1["reading4"] == "천지현황"
     assert [c["ttsText"] for c in v1["chars"]] == ["하늘 천", "땅 지", "검을 현", "누를 황"]
 
-    # Basics assertions
     for ch in ["永", "三", "工", "川", "州", "十", "干", "人", "八", "木", "小", "水", "山", "月", "同", "國", "日", "田", "回", "中", "母"]:
         assert ch in st_bas and len(st_bas[ch]["s"]) > 0
 
+    pct_krdict = (with_def / total_ex * 100) if total_ex else 0
     print("ALL DATASET ASSERTIONS PASSED!")
     print(f"1800 Hanja: Middle={mid['meta']['wordPairs']}/450 words, High={high['meta']['wordPairs']}/450 words, 1800/1800 strokes")
-    print(f"Cheonjamun: {len(cjm['units'])} units, {cjm_char_count} chars ({len(cjm_unique)} unique), {len(st_cjm)} stroke glyphs")
-    print(f"Cheonjamun Verse 1: {v1['hanja4']} ({v1['reading4']}) -> {[c['ttsText'] for c in v1['chars']]}")
-    print(f"Basics stroke bundle: {len(st_bas)} glyphs")
+    print(f"Examples coverage: {chars_with_ex}/1800 chars have examples | {with_def}/{total_ex} ({pct_krdict:.1f}%) from krdict with definitions")
+    for ch, exs in sorted(sample_inspect.items()):
+        print(f"  {ch}: {[(e['w'], e['r']) for e in exs]}")
 
 
 if __name__ == "__main__":
