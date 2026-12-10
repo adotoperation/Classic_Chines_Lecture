@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>기초 한자 1800 · 천자문 · 한자쓰기 교재</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="tab-middle">
+  <!-- Top App Header -->
+  <header class="app-header no-print">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-seal" aria-hidden="true">漢字</div>
+        <div>
+          <h1>기초 한자 1800 · 천자문 교재</h1>
+          <p class="subtitle">한자쓰기 기초 · 중등 900 · 고등 900 · 천자문 1,000자 · Laomedeia 음성 받아쓰기</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="level-tabs" role="tablist" aria-label="교재 과정 선택">
+          <button id="tab-basics" class="level-tab" role="tab" aria-selected="false" data-tab="basics">
+            한자쓰기 기초
+          </button>
+          <button id="tab-middle" class="level-tab active" role="tab" aria-selected="true" data-tab="middle">
+            중등기초 <span class="tab-count">900자</span>
+          </button>
+          <button id="tab-high" class="level-tab" role="tab" aria-selected="false" data-tab="high">
+            고등기초 <span class="tab-count">900자</span>
+          </button>
+          <button id="tab-cheonjamun" class="level-tab" role="tab" aria-selected="false" data-tab="cheonjamun">
+            천자문 <span class="tab-count">1,000자</span>
+          </button>
+        </div>
+
+        <div class="search-box">
+          <input id="search-input" type="search" placeholder="한자, 음, 훈, 뜻 검색 (예: 일월, 천지)" aria-label="한자 검색" />
+          <button id="search-clear" class="icon-btn hidden" title="검색 초기화" aria-label="검색 초기화">✕</button>
+        </div>
+
+        <div class="action-buttons">
+          <button id="btn-open-voice" class="btn btn-secondary" title="Google AI Studio Laomedeia 음성 설정">🎙️ 음성</button>
+          <button id="btn-open-quiz" class="btn btn-secondary">📝 퀴즈</button>
+          <button id="btn-open-print" class="btn btn-primary">🖨️ 인쇄 / PDF</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Layout -->
+  <div id="app-layout" class="app-layout no-print">
+    <!-- Sidebar -->
+    <aside id="app-sidebar" class="sidebar" aria-label="단원 목차">
+      <div class="progress-panel">
+        <div class="progress-top">
+          <span id="progress-label" class="progress-label">중등 학습 진도</span>
+          <span id="progress-numbers" class="progress-numbers">0 / 450쌍 (0%)</span>
+        </div>
+        <div class="progress-bar-track">
+          <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-header-row">
+        <span id="sidebar-caption">45일 커리큘럼 (하루 10쌍 · 20자)</span>
+        <button id="btn-mobile-days" class="mobile-days-toggle" aria-expanded="false">목차 펼치기 ▾</button>
+      </div>
+      <nav id="day-list" class="day-list"></nav>
+    </aside>
+
+    <!-- Main Study Stage -->
+    <main class="main-stage">
+      <section id="stage-banner" class="stage-banner">
+        <div class="stage-banner-left">
+          <div class="stage-kicker" id="stage-kicker">중등 기초 한자 · Day 01</div>
+          <h2 id="stage-title" class="stage-title">日月(일월) · 天地(천지) · 山川(산천)</h2>
+          <p id="stage-stats" class="stage-stats"></p>
+        </div>
+        <div class="stage-banner-actions" id="stage-banner-actions">
+          <label class="toggle-pill">
+            <input type="checkbox" id="toggle-stroke-nums" checked />
+            <span>123 획번호</span>
+          </label>
+          <div class="speed-control" title="필순 애니메이션 속도">
+            <span>속도</span>
+            <select id="select-anim-speed" aria-label="필순 속도">
+              <option value="slow">느림</option>
+              <option value="normal" selected>보통</option>
+              <option value="fast">빠름</option>
+            </select>
+          </div>
+          <button id="btn-mark-day" class="btn btn-outline-sm">이 단원 모두 완료</button>
+        </div>
+      </section>
+
+      <!-- Cheonjamun 20-char Memorization Audio & Mask Bar -->
+      <section id="cjm-audio-bar" class="cjm-audio-bar hidden">
+        <div class="cjm-audio-controls">
+          <button id="btn-cjm-play-all" class="btn btn-primary">🔊 20자 암기 음성 듣기</button>
+          <button id="btn-cjm-stop" class="btn btn-secondary" disabled>⏹ 정지</button>
+          <label class="toggle-pill">
+            <input type="checkbox" id="toggle-cjm-loop" />
+            <span>🔁 반복</span>
+          </label>
+          <div class="speed-control">
+            <span>배속</span>
+            <select id="select-cjm-rate" aria-label="음성 배속">
+              <option value="0.85">0.85x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.2">1.2x</option>
+            </select>
+          </div>
+        </div>
+        <div class="cjm-memorize-controls">
+          <div class="mask-segmented" role="group" aria-label="암기 가리기">
+            <button class="mask-btn active" data-mask="none">모두 보기</button>
+            <button class="mask-btn" data-mask="hide-huneum">훈·음 가리기</button>
+            <button class="mask-btn" data-mask="hide-hanja">한자 가리기</button>
+          </div>
+          <button id="btn-cjm-dictation" class="btn btn-outline-sm">✍️ 이 20자 받아쓰기</button>
+        </div>
+        <div id="cjm-now-playing" class="cjm-now-playing hidden"></div>
+      </section>
+
+      <div id="cards-container" class="cards-container"></div>
+
+      <footer id="day-pagination" class="day-pagination">
+        <button id="btn-prev-day" class="btn btn-secondary">← 이전 단원</button>
+        <span id="pagination-info" class="pagination-info">Day 01 / 45</span>
+        <button id="btn-next-day" class="btn btn-secondary">다음 단원 →</button>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Quiz & Dictation Modal -->
+  <div id="quiz-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="quiz-modal-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div class="quiz-header-title-wrap">
+          <h3 id="quiz-modal-title">📝 한자 퀴즈 · 공책 받아쓰기</h3>
+          <span id="quiz-voice-badge" class="voice-status-pill">🎙️ 음성 확인 중...</span>
+        </div>
+        <button class="modal-close" data-close="quiz-overlay" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="quiz-mode-tabs">
+          <button id="qmode-choice" class="qmode-tab active" data-qmode="choice">객관식 퀴즈</button>
+          <button id="qmode-dictation" class="qmode-tab" data-qmode="dictation">✍️ 공책 받아쓰기 (Laomedeia 음성)</button>
+        </div>
+
+        <div id="quiz-toolbar-choice" class="quiz-toolbar">
+          <label>
+            범위
+            <select id="quiz-scope">
+              <option value="day">현재 단원</option>
+              <option value="middle">중등기초 전체 (900자)</option>
+              <option value="high">고등기초 전체 (900자)</option>
+              <option value="cheonjamun">천자문 전체 (1,000자)</option>
+            </select>
+          </label>
+          <label>
+            유형
+            <select id="quiz-type">
+              <option value="mixed">종합 (혼합 출제)</option>
+              <option value="pair-to-meaning">한자 → 음·뜻</option>
+              <option value="char-to-huneum">개별 한자 → 훈·음</option>
+              <option value="meaning-to-pair">뜻 → 한자</option>
+            </select>
+          </label>
+          <button id="btn-start-quiz" class="btn btn-primary">새 문제 시작</button>
+        </div>
+
+        <div id="quiz-toolbar-dictation" class="quiz-toolbar hidden">
+          <label>
+            범위
+            <select id="dict-scope">
+              <option value="day">현재 단원 (20자)</option>
+              <option value="middle">중등기초 전체 (900자)</option>
+              <option value="high">고등기초 전체 (900자)</option>
+              <option value="cheonjamun">천자문 전체 (1,000자)</option>
+            </select>
+          </label>
+          <label>
+            음성 출제
+            <select id="dict-prompt-type">
+              <option value="hun-only" selected>훈(뜻)만 듣기 (예: 하늘, 날)</option>
+              <option value="hun-eum">훈·음 함께 듣기 (예: 하늘 천)</option>
+              <option value="pair-word">2자 단어 듣기 (중·고등)</option>
+            </select>
+          </label>
+          <label class="check-inline">
+            <input type="checkbox" id="dict-autoplay" checked />
+            <span>자동 재생</span>
+          </label>
+          <button id="btn-start-dictation" class="btn btn-primary">받아쓰기 시작</button>
+        </div>
+
+        <div id="quiz-stage" class="quiz-stage"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Voice Settings Modal -->
+  <div id="voice-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="voice-modal-title">🎙️ Google AI Studio (Laomedeia) 음성 설정</h3>
+        <button class="modal-close" data-close="voice-overlay" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="voice-status-box">
+          <div class="voice-status-row">
+            <span>현재 음성 엔진</span>
+            <strong id="voice-engine-detail">확인 중...</strong>
+          </div>
+          <p class="voice-desc">
+            Vercel 배포 환경에서는 서버 환경변수 <code>GEMINI_API_KEY</code>를 통해 Google AI Studio <strong>Laomedeia</strong> 보이스(<code>gemini-2.5-flash-preview-tts</code>)가 자동 연결됩니다.
+          </p>
+        </div>
+
+        <div class="form-group" style="margin-top:14px;">
+          <label class="form-label" for="input-gemini-key">개인 Google AI Studio API Key (선택 · 로컬 브라우저 저장)</label>
+          <input id="input-gemini-key" type="password" class="full-input" placeholder="AIza... (서버 키가 없을 때만 사용)" />
+          <p class="print-hint" style="margin-top:8px;">
+            서버 키가 없을 경우 여기에 API 키를 입력하면 브라우저에서 Laomedeia 음성을 바로 사용할 수 있습니다. 키가 없으면 브라우저 기본 한국어 음성으로 자동 대체됩니다.
+          </p>
+        </div>
+
+        <div class="voice-test-row">
+          <button id="btn-test-voice" class="btn btn-secondary">🔊 Laomedeia 테스트 (“하늘 천, 땅 지”)</button>
+          <span id="voice-test-msg" class="voice-test-msg"></span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-clear-key" class="btn btn-secondary">키 지우기</button>
+        <button id="btn-save-key" class="btn btn-primary">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Print Setup Modal -->
+  <div id="print-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="print-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="print-modal-title">🖨️ 교재 인쇄 / PDF 만들기</h3>
+        <button class="modal-close" data-close="print-overlay" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="print-form">
+          <div class="form-group">
+            <span class="form-label">인쇄 범위 (<strong id="print-level-name">중등기초</strong>)</span>
+            <label class="radio-row"><input type="radio" name="print-scope" value="current-day" checked /> 현재 단원만 (<span id="print-cur-day">Day 01</span>)</label>
+            <label class="radio-row">
+              <input type="radio" name="print-scope" value="range" /> 단원 범위 지정:
+              <input type="number" id="print-day-from" min="1" max="50" value="1" class="num-input" /> ~
+              <input type="number" id="print-day-to" min="1" max="50" value="5" class="num-input" />
+            </label>
+            <label class="radio-row"><input type="radio" name="print-scope" value="all" /> 현재 과정 전체</label>
+          </div>
+
+          <div class="form-group">
+            <span class="form-label">교재 구성 옵션</span>
+            <label class="check-row"><input type="checkbox" id="print-opt-cover" checked /> 교재 표지 포함</label>
+            <label class="check-row"><input type="checkbox" id="print-opt-fanning" checked /> 단계별 획순도 포함</label>
+            <label class="check-row"><input type="checkbox" id="print-opt-practice" checked /> 따라쓰기 田자 연습칸 포함</label>
+          </div>
+
+          <p class="print-hint">💡 인쇄 창에서 <strong>‘PDF로 저장’</strong>을 선택하고 <strong>배경 그래픽(Background graphics)</strong>을 켜면 한자 워크북 PDF로 깔끔하게 저장됩니다.</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="print-overlay">취소</button>
+        <button id="btn-execute-print" class="btn btn-primary">인쇄 / PDF 생성하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Print-only A4 Workbook Container -->
+  <div id="print-sheet" class="print-only" aria-hidden="true"></div>
+
+  <!-- Offline & Vercel Data Bundles -->
+  <script src="data/strokes-basics.js"></script>
+  <script src="data/hanja-middle.js"></script>
+  <script src="data/hanja-high.js"></script>
+  <script src="data/strokes-middle.js"></script>
+  <script src="data/strokes-high.js"></script>
+  <script src="data/cheonjamun.js"></script>
+  <script src="data/strokes-cheonjamun.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
