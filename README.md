@@ -26,7 +26,7 @@
 ## Vercel 배포 및 음성 설정 방법 (비용 0원)
 
 1. **Vercel 배포**:
-   - GitHub 저장소(`stonemj/Classical-Chinese-lecture`)를 Vercel에 Import 후 바로 Deploy 하면 됩니다.
+   - GitHub 저장소(`adotoperation/Classic_Chines_Lecture`)를 Vercel에 Import 후 바로 Deploy 하면 됩니다.
    - **API 키, 서버리스 함수, 환경변수가 전혀 필요 없는 100% 정적 사이트**이므로 추가 과금이 발생하지 않습니다.
 2. **무료 한국어 음성 설정**:
    - Edge/Chrome/Safari 등 브라우저 내장 한국어 음성(Web Speech API)을 사용하며, 자연음성(`Natural` / `Online` / `Google 한국의` 등)을 자동으로 우선 선택합니다.
