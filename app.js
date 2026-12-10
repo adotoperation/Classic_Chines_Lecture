@@ -207,25 +207,24 @@
     return STROKES.middle[char] || STROKES.high[char] || STROKES.cheonjamun[char] || STROKES.basics[char] || { s: [], m: [] };
   }
 
-  // ---------------- FREE BROWSER VOICE ENGINE (Web Speech API) ----------------
+  // ---------------- FREE BROWSER VOICE ENGINE (Google 한국의 우선 고정) ----------------
   function loadVoicePrefs() {
     try {
       const saved = JSON.parse(localStorage.getItem(VOICE_PREFS_KEY) || "{}");
       return {
-        voiceURI: typeof saved.voiceURI === "string" ? saved.voiceURI : "",
         rate: typeof saved.rate === "number" ? saved.rate : 0.95,
         pitch: typeof saved.pitch === "number" ? saved.pitch : 1.0,
       };
     } catch {
-      return { voiceURI: "", rate: 0.95, pitch: 1.0 };
+      return { rate: 0.95, pitch: 1.0 };
     }
   }
 
   function scoreKoreanVoice(v) {
     const name = (v.name || "").toLowerCase();
     let score = 0;
-    if (/natural|online/.test(name)) score += 50;
-    if (/sunhi|google 한국의|yuna|sora|heami/.test(name)) score += 30;
+    if (/google\s*한국의|google\s*korean/.test(name)) score += 100;
+    if (/google/.test(name)) score += 40;
     if ((v.lang || "").toLowerCase().startsWith("ko")) score += 10;
     if (v.default) score += 5;
     return score;
@@ -239,10 +238,7 @@
     safetyTimer: null,
 
     init() {
-      if (!("speechSynthesis" in window)) {
-        this.updateStatusUi();
-        return;
-      }
+      if (!("speechSynthesis" in window)) return;
       this.refreshVoices();
       window.speechSynthesis.addEventListener("voiceschanged", () => this.refreshVoices());
     },
@@ -253,58 +249,14 @@
       this.koVoices = all
         .filter((v) => (v.lang || "").toLowerCase().startsWith("ko"))
         .sort((a, b) => scoreKoreanVoice(b) - scoreKoreanVoice(a));
-      this.populateVoiceSelect();
-      this.updateStatusUi();
     },
 
     getActiveVoice() {
-      if (!this.koVoices.length) return null;
-      if (this.prefs.voiceURI) {
-        const match = this.koVoices.find((v) => v.voiceURI === this.prefs.voiceURI);
-        if (match) return match;
-      }
-      return this.koVoices[0];
+      return this.koVoices.length ? this.koVoices[0] : null;
     },
 
     savePrefs() {
       localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(this.prefs));
-      this.updateStatusUi();
-    },
-
-    populateVoiceSelect() {
-      const sel = $("select-ko-voice");
-      if (!sel) return;
-      if (!this.koVoices.length) {
-        sel.innerHTML = `<option value="">브라우저 기본 한국어 음성 (자동)</option>`;
-        return;
-      }
-      const active = this.getActiveVoice();
-      sel.innerHTML = this.koVoices
-        .map(
-          (v) =>
-            `<option value="${escapeHtml(v.voiceURI)}" ${active && active.voiceURI === v.voiceURI ? "selected" : ""}>` +
-              `${escapeHtml(v.name)} (${escapeHtml(v.lang)})` +
-            `</option>`
-        )
-        .join("");
-    },
-
-    getStatusLabel() {
-      if (!("speechSynthesis" in window)) return "🔇 음성 미지원 브라우저";
-      const v = this.getActiveVoice();
-      if (v) {
-        const shortName = v.name.replace(/Microsoft\s+|\s+Online\s*\(Natural\)\s*/gi, "").trim();
-        return `🔊 무료 한국어 음성 · ${shortName}`;
-      }
-      return "🔊 브라우저 무료 한국어 TTS";
-    },
-
-    updateStatusUi() {
-      const lbl = this.getStatusLabel();
-      const qBadge = $("quiz-voice-badge");
-      if (qBadge) qBadge.textContent = lbl;
-      const vDetail = $("voice-engine-detail");
-      if (vDetail) vDetail.textContent = lbl;
     },
 
     stopPlayback() {
@@ -1406,12 +1358,10 @@
 
   // ---------------- VOICE SETTINGS MODAL (FREE WEB SPEECH API) ----------------
   function syncVoiceControlsUi() {
-    VoiceEngine.populateVoiceSelect();
     $("range-voice-rate").value = String(VoiceEngine.prefs.rate);
     $("val-voice-rate").textContent = `${Number(VoiceEngine.prefs.rate).toFixed(2)}x`;
     $("range-voice-pitch").value = String(VoiceEngine.prefs.pitch);
     $("val-voice-pitch").textContent = Number(VoiceEngine.prefs.pitch).toFixed(2);
-    VoiceEngine.updateStatusUi();
   }
 
   $("btn-open-voice").addEventListener("click", () => {
@@ -1419,11 +1369,6 @@
     syncVoiceControlsUi();
     $("voice-test-msg").textContent = "";
     elVoiceOverlay.classList.remove("hidden");
-  });
-
-  $("select-ko-voice").addEventListener("change", (e) => {
-    VoiceEngine.prefs.voiceURI = e.target.value;
-    VoiceEngine.savePrefs();
   });
 
   $("range-voice-rate").addEventListener("input", (e) => {
@@ -1439,7 +1384,7 @@
   });
 
   $("btn-reset-voice").addEventListener("click", () => {
-    VoiceEngine.prefs = { voiceURI: "", rate: 0.95, pitch: 1.0 };
+    VoiceEngine.prefs = { rate: 0.95, pitch: 1.0 };
     VoiceEngine.savePrefs();
     syncVoiceControlsUi();
     $("voice-test-msg").textContent = "기본값으로 복원되었습니다.";
@@ -1448,7 +1393,7 @@
   $("btn-test-voice").addEventListener("click", async () => {
     $("voice-test-msg").textContent = "재생 중...";
     const res = await VoiceEngine.speak("하늘 천, 땅 지", "cheonjamun", 1);
-    $("voice-test-msg").textContent = res === "unsupported" ? "음성을 지원하지 않는 브라우저입니다." : "✓ 무료 한국어 음성 재생 완료";
+    $("voice-test-msg").textContent = res === "unsupported" ? "음성을 지원하지 않는 브라우저입니다." : "✓ 음성 테스트 완료";
   });
 
   // ---------------- QUIZ & NOTEBOOK DICTATION ----------------
@@ -1900,7 +1845,6 @@
   }
 
   function openQuizModal(mode = "choice", scope = null) {
-    VoiceEngine.updateStatusUi();
     elQuizOverlay.classList.remove("hidden");
     const fallbackScope = scope || (state.tab === "basics" ? "middle" : "day");
     setQuizMode(mode, fallbackScope);

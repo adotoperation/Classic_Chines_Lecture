@@ -140,10 +140,7 @@
   <div id="quiz-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="quiz-modal-title">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <div class="quiz-header-title-wrap">
-          <h3 id="quiz-modal-title">📝 한자 퀴즈 · 공책 받아쓰기</h3>
-          <span id="quiz-voice-badge" class="voice-status-pill">🎙️ 음성 확인 중...</span>
-        </div>
+        <h3 id="quiz-modal-title">📝 한자 퀴즈 · 공책 받아쓰기</h3>
         <button class="modal-close" data-close="quiz-overlay" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
@@ -208,26 +205,11 @@
   <div id="voice-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="voice-modal-title">🎙️ 무료 한국어 음성 설정</h3>
+        <h3 id="voice-modal-title">🎙️ 음성 설정</h3>
         <button class="modal-close" data-close="voice-overlay" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
-        <div class="voice-status-box">
-          <div class="voice-status-row">
-            <span>현재 음성 엔진</span>
-            <strong id="voice-engine-detail">브라우저 무료 한국어 TTS</strong>
-          </div>
-          <p class="voice-desc">
-            API 키나 서버 과금 없이 브라우저 내장 한국어 음성(Web Speech API)으로 100% 무료 동작합니다.
-          </p>
-        </div>
-
-        <div class="form-group" style="margin-top:14px;">
-          <label class="form-label" for="select-ko-voice">한국어 목소리 선택</label>
-          <select id="select-ko-voice" class="full-input"></select>
-        </div>
-
-        <div class="voice-sliders-grid">
+        <div class="voice-sliders-grid" style="margin-top:0;">
           <div class="form-group">
             <label class="form-label" for="range-voice-rate">기본 읽기 속도: <strong id="val-voice-rate">0.95x</strong></label>
             <input id="range-voice-rate" type="range" min="0.6" max="1.4" step="0.05" value="0.95" class="full-range" />
