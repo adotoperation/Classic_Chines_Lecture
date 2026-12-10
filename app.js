@@ -1352,6 +1352,9 @@
   // Modal close
   document.querySelectorAll("[data-close]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (btn.dataset.close === "quiz-overlay" || btn.dataset.close === "voice-overlay") {
+        VoiceEngine.stopPlayback();
+      }
       $(btn.dataset.close).classList.add("hidden");
     });
   });
@@ -1817,6 +1820,20 @@
     }
   }
 
+  function renderDictationReady() {
+    dictState = null;
+    elQuizStage.innerHTML = `
+      <div class="dict-box">
+        <div class="quiz-progress">✍️ 공책 받아쓰기 준비</div>
+        <p class="dict-instruction">공책과 펜을 준비한 뒤, 위에서 범위와 음성 출제 방식을 고르고 <strong>‘받아쓰기 시작’</strong> 버튼을 눌러 주세요.</p>
+        <div class="dict-audio-actions">
+          <button id="btn-dict-ready-start" class="btn btn-primary">🔊 받아쓰기 시작</button>
+        </div>
+      </div>
+    `;
+    $("btn-dict-ready-start").addEventListener("click", startNewDictation);
+  }
+
   function startNewDictation() {
     const scope = $("dict-scope").value;
     const ptype = $("dict-prompt-type").value;
@@ -1832,6 +1849,7 @@
   }
 
   function setQuizMode(mode, defaultScope = null) {
+    VoiceEngine.stopPlayback();
     quizMode = mode;
     document.querySelectorAll(".qmode-tab").forEach((b) => b.classList.toggle("active", b.dataset.qmode === mode));
     $("quiz-toolbar-choice").classList.toggle("hidden", mode !== "choice");
@@ -1841,7 +1859,7 @@
       $("dict-scope").value = defaultScope;
     }
     if (mode === "choice") startNewChoiceQuiz();
-    else startNewDictation();
+    else renderDictationReady();
   }
 
   function openQuizModal(mode = "choice", scope = null) {
