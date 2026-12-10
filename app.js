@@ -14,7 +14,7 @@
   };
 
   const STORAGE_KEY = "hanja1800_completed_v1";
-  const GEMINI_KEY_STORAGE = "hanja_gemini_key_v1";
+  const VOICE_PREFS_KEY = "hanja_voice_prefs_v1";
   const SPEED_MS = { slow: 850, normal: 500, fast: 260 };
 
   // ---------------- BASICS CONTENT ----------------
@@ -207,37 +207,96 @@
     return STROKES.middle[char] || STROKES.high[char] || STROKES.cheonjamun[char] || STROKES.basics[char] || { s: [], m: [] };
   }
 
-  // ---------------- VOICE ENGINE (Laomedeia + Browser Fallback) ----------------
+  // ---------------- FREE BROWSER VOICE ENGINE (Web Speech API) ----------------
+  function loadVoicePrefs() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(VOICE_PREFS_KEY) || "{}");
+      return {
+        voiceURI: typeof saved.voiceURI === "string" ? saved.voiceURI : "",
+        rate: typeof saved.rate === "number" ? saved.rate : 0.95,
+        pitch: typeof saved.pitch === "number" ? saved.pitch : 1.0,
+      };
+    } catch {
+      return { voiceURI: "", rate: 0.95, pitch: 1.0 };
+    }
+  }
+
+  function scoreKoreanVoice(v) {
+    const name = (v.name || "").toLowerCase();
+    let score = 0;
+    if (/natural|online/.test(name)) score += 50;
+    if (/sunhi|google 한국의|yuna|sora|heami/.test(name)) score += 30;
+    if ((v.lang || "").toLowerCase().startsWith("ko")) score += 10;
+    if (v.default) score += 5;
+    return score;
+  }
+
   const VoiceEngine = {
-    serverConfigured: false,
-    userKey: localStorage.getItem(GEMINI_KEY_STORAGE) || "",
-    cache: new Map(), // key -> Blob URL
-    currentAudio: null,
+    prefs: loadVoicePrefs(),
+    koVoices: [],
     cjmPlaying: false,
     cjmCancelToken: 0,
+    safetyTimer: null,
 
-    async checkServer() {
-      if (window.location.protocol === "file:") {
-        this.serverConfigured = false;
+    init() {
+      if (!("speechSynthesis" in window)) {
         this.updateStatusUi();
         return;
       }
-      try {
-        const res = await fetch("/api/tts?check=1");
-        if (res.ok) {
-          const data = await res.json();
-          this.serverConfigured = Boolean(data.configured);
-        }
-      } catch {
-        this.serverConfigured = false;
-      }
+      this.refreshVoices();
+      window.speechSynthesis.addEventListener("voiceschanged", () => this.refreshVoices());
+    },
+
+    refreshVoices() {
+      if (!("speechSynthesis" in window)) return;
+      const all = window.speechSynthesis.getVoices() || [];
+      this.koVoices = all
+        .filter((v) => (v.lang || "").toLowerCase().startsWith("ko"))
+        .sort((a, b) => scoreKoreanVoice(b) - scoreKoreanVoice(a));
+      this.populateVoiceSelect();
       this.updateStatusUi();
     },
 
+    getActiveVoice() {
+      if (!this.koVoices.length) return null;
+      if (this.prefs.voiceURI) {
+        const match = this.koVoices.find((v) => v.voiceURI === this.prefs.voiceURI);
+        if (match) return match;
+      }
+      return this.koVoices[0];
+    },
+
+    savePrefs() {
+      localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(this.prefs));
+      this.updateStatusUi();
+    },
+
+    populateVoiceSelect() {
+      const sel = $("select-ko-voice");
+      if (!sel) return;
+      if (!this.koVoices.length) {
+        sel.innerHTML = `<option value="">브라우저 기본 한국어 음성 (자동)</option>`;
+        return;
+      }
+      const active = this.getActiveVoice();
+      sel.innerHTML = this.koVoices
+        .map(
+          (v) =>
+            `<option value="${escapeHtml(v.voiceURI)}" ${active && active.voiceURI === v.voiceURI ? "selected" : ""}>` +
+              `${escapeHtml(v.name)} (${escapeHtml(v.lang)})` +
+            `</option>`
+        )
+        .join("");
+    },
+
     getStatusLabel() {
-      if (this.serverConfigured) return "🎙️ Laomedeia · Vercel 서버";
-      if (this.userKey) return "🎙️ Laomedeia · 내 API 키";
-      return "🔊 브라우저 기본 음성 (Laomedeia 키 미설정)";
+      if (!("speechSynthesis" in window)) return "🔇 음성 미지원 브라우저";
+      const v = this.getActiveVoice();
+      if (v) {
+        const shortName = v.name.replace(/Microsoft\s+|\s+Online\s*\(Natural\)\s*/gi, "").trim();
+        return `🔊 무료 한국어 음성 · ${shortName}`;
+      }
+      return "🔊 브라우저 무료 한국어 TTS";
     },
 
     updateStatusUi() {
@@ -248,105 +307,18 @@
       if (vDetail) vDetail.textContent = lbl;
     },
 
-    pcmBase64ToWavBlob(base64Str, mimeType = "") {
-      const bin = atob(base64Str);
-      const len = bin.length;
-      const pcm = new Uint8Array(len);
-      for (let i = 0; i < len; i++) pcm[i] = bin.charCodeAt(i);
-      const rateMatch = /rate=(\d+)/i.exec(mimeType);
-      const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-
-      const wav = new ArrayBuffer(44 + len);
-      const view = new DataView(wav);
-      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
-      writeStr(0, "RIFF");
-      view.setUint32(4, 36 + len, true);
-      writeStr(8, "WAVE");
-      writeStr(12, "fmt ");
-      view.setUint32(16, 16, true);
-      view.setUint16(20, 1, true);
-      view.setUint16(22, 1, true);
-      view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
-      writeStr(36, "data");
-      view.setUint32(40, len, true);
-      new Uint8Array(wav, 44).set(pcm);
-      return new Blob([wav], { type: "audio/wav" });
-    },
-
-    async fetchLaomedeiaUrl(text, style = "single") {
-      const cacheKey = `${style}:${text}`;
-      if (this.cache.has(cacheKey)) return this.cache.get(cacheKey);
-
-      if (this.serverConfigured) {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, style }),
-        });
-        if (!res.ok) throw new Error(`Server TTS ${res.status}`);
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        this.cache.set(cacheKey, url);
-        return url;
-      }
-
-      if (this.userKey) {
-        const instruction =
-          style === "cheonjamun"
-            ? `다음 한국어 천자문 한자 암기 구절을 쉼표마다 잠시 쉬며 리듬감 있고 또박또박하게 읽어주세요. 다른 말이나 설명은 붙이지 말고 본문만 읽으세요.\n\n${text}`
-            : style === "dictation"
-            ? `다음 한자 받아쓰기 문제를 한국어 선생님이 불러주듯 차분하고 또박또박한 발음으로 한 번만 읽어주세요. 부가 설명은 하지 마세요.\n\n${text}`
-            : `다음 한국어 한자 훈과 음을 또박또박 정확하게 읽어주세요. 다른 말은 덧붙이지 마세요.\n\n${text}`;
-
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(this.userKey)}`;
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: instruction }] }],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Laomedeia" } } },
-            },
-          }),
-        });
-        if (!res.ok) throw new Error(`Gemini TTS ${res.status}`);
-        const data = await res.json();
-        const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData && p.inlineData.data);
-        if (!part) throw new Error("No audio returned");
-        const mime = part.inlineData.mimeType || "audio/L16;rate=24000";
-        let blob;
-        if (/audio\/(L16|pcm)/i.test(mime) || !/audio\/(wav|mpeg|mp3|ogg|webm)/i.test(mime)) {
-          blob = this.pcmBase64ToWavBlob(part.inlineData.data, mime);
-        } else {
-          const bin = atob(part.inlineData.data);
-          const arr = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          blob = new Blob([arr], { type: mime });
-        }
-        const url = URL.createObjectURL(blob);
-        this.cache.set(cacheKey, url);
-        return url;
-      }
-
-      return null;
-    },
-
     stopPlayback() {
       this.cjmCancelToken += 1;
       this.cjmPlaying = false;
-      if (this.currentAudio) {
-        this.currentAudio.pause();
-        this.currentAudio.currentTime = 0;
-        this.currentAudio = null;
+      if (this.safetyTimer) {
+        clearTimeout(this.safetyTimer);
+        this.safetyTimer = null;
       }
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
       document.querySelectorAll(".cjm-verse-card.speaking").forEach((el) => el.classList.remove("speaking"));
+      document.querySelectorAll(".cjm-char-tile.speaking-char").forEach((el) => el.classList.remove("speaking-char"));
       const btnPlay = $("btn-cjm-play-all");
       const btnStop = $("btn-cjm-stop");
       if (btnPlay) btnPlay.disabled = false;
@@ -354,62 +326,42 @@
       if (elCjmNowPlaying) elCjmNowPlaying.classList.add("hidden");
     },
 
-    speakWithBrowser(text, rate = 1) {
+    speak(text, _style = "single", rateMultiplier = 1) {
       return new Promise((resolve) => {
         if (!("speechSynthesis" in window)) {
-          resolve();
+          resolve("unsupported");
           return;
         }
+        if (this.safetyTimer) {
+          clearTimeout(this.safetyTimer);
+          this.safetyTimer = null;
+        }
         window.speechSynthesis.cancel();
+
         const utt = new SpeechSynthesisUtterance(text);
         utt.lang = "ko-KR";
-        utt.rate = rate;
-        utt.onend = () => resolve();
-        utt.onerror = () => resolve();
+        const activeVoice = this.getActiveVoice();
+        if (activeVoice) utt.voice = activeVoice;
+        const effectiveRate = Math.max(0.5, Math.min(1.8, (this.prefs.rate || 0.95) * rateMultiplier));
+        utt.rate = effectiveRate;
+        utt.pitch = this.prefs.pitch || 1.0;
+
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          if (this.safetyTimer) {
+            clearTimeout(this.safetyTimer);
+            this.safetyTimer = null;
+          }
+          resolve("browser");
+        };
+
+        utt.onend = done;
+        utt.onerror = done;
+        this.safetyTimer = setTimeout(done, Math.max(3500, text.length * 450));
         window.speechSynthesis.speak(utt);
       });
-    },
-
-    async speak(text, style = "single", rate = 1) {
-      if (this.currentAudio) {
-        this.currentAudio.pause();
-        this.currentAudio = null;
-      }
-      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-
-      if (this.serverConfigured || this.userKey) {
-        try {
-          const url = await this.fetchLaomedeiaUrl(text, style);
-          if (url) {
-            return await new Promise((resolve) => {
-              const audio = new Audio(url);
-              audio.playbackRate = rate;
-              this.currentAudio = audio;
-              audio.onended = () => {
-                if (this.currentAudio === audio) this.currentAudio = null;
-                resolve("laomedeia");
-              };
-              audio.onerror = () => {
-                if (this.currentAudio === audio) this.currentAudio = null;
-                this.speakWithBrowser(text, rate).then(() => resolve("browser"));
-              };
-              audio.play().catch(() => {
-                this.speakWithBrowser(text, rate).then(() => resolve("browser"));
-              });
-            });
-          }
-        } catch (err) {
-          console.warn("Laomedeia TTS fallback:", err);
-        }
-      }
-      await this.speakWithBrowser(text, rate);
-      return "browser";
-    },
-
-    prefetch(text, style = "cheonjamun") {
-      if ((this.serverConfigured || this.userKey) && !this.cache.has(`${style}:${text}`)) {
-        this.fetchLaomedeiaUrl(text, style).catch(() => {});
-      }
     },
   };
 
@@ -927,7 +879,7 @@
     const verseSpeech = verse.chars.map((c) => c.ttsText).join(", ");
 
     const tilesHtml = verse.chars
-      .map((ch) => {
+      .map((ch, cIdx) => {
         const boxId = nextUid("cjm");
         const sd = getStrokeData(ch.hanja, "cheonjamun");
         const fanSteps = sd.s
@@ -941,7 +893,7 @@
           .join("");
 
         return `
-          <div class="cjm-char-tile">
+          <div class="cjm-char-tile" data-tile-idx="${cIdx}">
             <div class="tian-stage-wrap">
               <div class="tian-box tian-sm ${maskHanja ? "masked-blur" : ""}" id="${boxId}" data-char="${escapeHtml(ch.hanja)}" data-level="cheonjamun" data-mask-target="1">
                 <div class="glyph-svg-holder">${renderMainGlyphSvg(ch.hanja, sd)}</div>
@@ -984,6 +936,10 @@
     `;
   }
 
+  function waitMs(ms) {
+    return new Promise((r) => setTimeout(r, ms));
+  }
+
   async function playCheonjamun20Sequence() {
     const unitObj = DATASETS.cheonjamun.units[state.cjmUnit - 1];
     if (!unitObj) return;
@@ -1002,21 +958,28 @@
       for (let i = 0; i < verses.length; i++) {
         if (myToken !== VoiceEngine.cjmCancelToken) return;
         const v = verses[i];
-        const speechText = v.chars.map((c) => c.ttsText).join(", ");
-        const nextV = verses[i + 1];
-        if (nextV) {
-          VoiceEngine.prefetch(nextV.chars.map((c) => c.ttsText).join(", "), "cheonjamun");
-        }
 
         document.querySelectorAll(".cjm-verse-card.speaking").forEach((el) => el.classList.remove("speaking"));
         const card = document.querySelector(`.cjm-verse-card[data-verse-idx="${v.verseIndex}"]`);
         if (card) card.classList.add("speaking");
 
-        elCjmNowPlaying.textContent = `🔊 재생 중 (${i + 1}/5): ${v.hanja4} — ${v.chars.map((c) => c.ttsText).join(" · ")}`;
-        elCjmNowPlaying.classList.remove("hidden");
+        for (let ci = 0; ci < v.chars.length; ci++) {
+          if (myToken !== VoiceEngine.cjmCancelToken) return;
+          const ch = v.chars[ci];
+          document.querySelectorAll(".cjm-char-tile.speaking-char").forEach((el) => el.classList.remove("speaking-char"));
+          if (card) {
+            const tile = card.querySelector(`.cjm-char-tile[data-tile-idx="${ci}"]`);
+            if (tile) tile.classList.add("speaking-char");
+          }
 
-        await VoiceEngine.speak(speechText, "cheonjamun", rate);
-        if (myToken !== VoiceEngine.cjmCancelToken) return;
+          elCjmNowPlaying.textContent = `🔊 암기 재생 (${i + 1}/5구 · ${i * 4 + ci + 1}/20자): ${ch.hanja} — ${ch.ttsText}`;
+          elCjmNowPlaying.classList.remove("hidden");
+
+          await VoiceEngine.speak(ch.ttsText, "cheonjamun", rate);
+          if (myToken !== VoiceEngine.cjmCancelToken) return;
+          await waitMs(Math.round(220 / rate));
+        }
+        await waitMs(Math.round(350 / rate));
       }
     } while ($("toggle-cjm-loop").checked && myToken === VoiceEngine.cjmCancelToken);
 
@@ -1441,44 +1404,51 @@
     });
   });
 
-  // ---------------- VOICE SETTINGS MODAL ----------------
-  $("btn-open-voice").addEventListener("click", () => {
-    $("input-gemini-key").value = VoiceEngine.userKey || "";
-    $("voice-test-msg").textContent = "";
+  // ---------------- VOICE SETTINGS MODAL (FREE WEB SPEECH API) ----------------
+  function syncVoiceControlsUi() {
+    VoiceEngine.populateVoiceSelect();
+    $("range-voice-rate").value = String(VoiceEngine.prefs.rate);
+    $("val-voice-rate").textContent = `${Number(VoiceEngine.prefs.rate).toFixed(2)}x`;
+    $("range-voice-pitch").value = String(VoiceEngine.prefs.pitch);
+    $("val-voice-pitch").textContent = Number(VoiceEngine.prefs.pitch).toFixed(2);
     VoiceEngine.updateStatusUi();
+  }
+
+  $("btn-open-voice").addEventListener("click", () => {
+    VoiceEngine.refreshVoices();
+    syncVoiceControlsUi();
+    $("voice-test-msg").textContent = "";
     elVoiceOverlay.classList.remove("hidden");
   });
 
-  $("btn-save-key").addEventListener("click", () => {
-    const val = $("input-gemini-key").value.trim();
-    VoiceEngine.userKey = val;
-    if (val) localStorage.setItem(GEMINI_KEY_STORAGE, val);
-    else localStorage.removeItem(GEMINI_KEY_STORAGE);
-    VoiceEngine.cache.clear();
-    VoiceEngine.updateStatusUi();
-    $("voice-test-msg").textContent = val ? "저장되었습니다." : "키가 삭제되었습니다.";
+  $("select-ko-voice").addEventListener("change", (e) => {
+    VoiceEngine.prefs.voiceURI = e.target.value;
+    VoiceEngine.savePrefs();
   });
 
-  $("btn-clear-key").addEventListener("click", () => {
-    $("input-gemini-key").value = "";
-    VoiceEngine.userKey = "";
-    localStorage.removeItem(GEMINI_KEY_STORAGE);
-    VoiceEngine.cache.clear();
-    VoiceEngine.updateStatusUi();
-    $("voice-test-msg").textContent = "키가 삭제되었습니다.";
+  $("range-voice-rate").addEventListener("input", (e) => {
+    VoiceEngine.prefs.rate = Number(e.target.value);
+    $("val-voice-rate").textContent = `${VoiceEngine.prefs.rate.toFixed(2)}x`;
+    VoiceEngine.savePrefs();
+  });
+
+  $("range-voice-pitch").addEventListener("input", (e) => {
+    VoiceEngine.prefs.pitch = Number(e.target.value);
+    $("val-voice-pitch").textContent = VoiceEngine.prefs.pitch.toFixed(2);
+    VoiceEngine.savePrefs();
+  });
+
+  $("btn-reset-voice").addEventListener("click", () => {
+    VoiceEngine.prefs = { voiceURI: "", rate: 0.95, pitch: 1.0 };
+    VoiceEngine.savePrefs();
+    syncVoiceControlsUi();
+    $("voice-test-msg").textContent = "기본값으로 복원되었습니다.";
   });
 
   $("btn-test-voice").addEventListener("click", async () => {
-    const tmp = $("input-gemini-key").value.trim();
-    if (tmp && tmp !== VoiceEngine.userKey) {
-      VoiceEngine.userKey = tmp;
-      localStorage.setItem(GEMINI_KEY_STORAGE, tmp);
-      VoiceEngine.cache.clear();
-      VoiceEngine.updateStatusUi();
-    }
     $("voice-test-msg").textContent = "재생 중...";
-    const used = await VoiceEngine.speak("하늘 천, 땅 지", "cheonjamun", 1);
-    $("voice-test-msg").textContent = used === "laomedeia" ? "✓ Laomedeia 재생 완료" : "✓ 브라우저 음성으로 재생됨";
+    const res = await VoiceEngine.speak("하늘 천, 땅 지", "cheonjamun", 1);
+    $("voice-test-msg").textContent = res === "unsupported" ? "음성을 지원하지 않는 브라우저입니다." : "✓ 무료 한국어 음성 재생 완료";
   });
 
   // ---------------- QUIZ & NOTEBOOK DICTATION ----------------
@@ -1701,7 +1671,7 @@
     renderChoiceQuestion();
   }
 
-  // Notebook Dictation Mode (Laomedeia 음성 듣고 공책에 쓰기)
+  // Notebook Dictation Mode (무료 한국어 음성 듣고 공책에 쓰기)
   function buildDictationItems(scope, promptType) {
     const pool = getPoolByScope(scope);
     if (promptType === "pair-word" && pool.kind === "pairs") {
@@ -2115,6 +2085,6 @@
   });
 
   // Boot
-  VoiceEngine.checkServer();
+  VoiceEngine.init();
   renderAll();
 })();

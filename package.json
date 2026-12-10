@@ -2,7 +2,7 @@
   "name": "classical-chinese-lecture",
   "version": "1.0.0",
   "private": true,
-  "description": "기초 한자 1800자 · 한자쓰기 기초 · 천자문 1000자 · Google AI Studio Laomedeia 음성 받아쓰기 교재",
+  "description": "기초 한자 1800자 · 한자쓰기 기초 · 천자문 1000자 · 무료 한국어 음성 받아쓰기 교재",
   "engines": {
     "node": ">=18"
   }

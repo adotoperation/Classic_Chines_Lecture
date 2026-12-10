@@ -1,9 +1,4 @@
 {
-  "functions": {
-    "api/tts.js": {
-      "maxDuration": 30
-    }
-  },
   "headers": [
     {
       "source": "/data/(.*)",

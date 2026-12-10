@@ -17,7 +17,7 @@
         <div class="brand-seal" aria-hidden="true">漢字</div>
         <div>
           <h1>기초 한자 1800 · 천자문 교재</h1>
-          <p class="subtitle">한자쓰기 기초 · 중등 900 · 고등 900 · 천자문 1,000자 · Laomedeia 음성 받아쓰기</p>
+          <p class="subtitle">한자쓰기 기초 · 중등 900 · 고등 900 · 천자문 1,000자 · 무료 한국어 음성 받아쓰기</p>
         </div>
       </div>
 
@@ -43,7 +43,7 @@
         </div>
 
         <div class="action-buttons">
-          <button id="btn-open-voice" class="btn btn-secondary" title="Google AI Studio Laomedeia 음성 설정">🎙️ 음성</button>
+          <button id="btn-open-voice" class="btn btn-secondary" title="무료 한국어 음성 설정">🎙️ 음성</button>
           <button id="btn-open-quiz" class="btn btn-secondary">📝 퀴즈</button>
           <button id="btn-open-print" class="btn btn-primary">🖨️ 인쇄 / PDF</button>
         </div>
@@ -149,7 +149,7 @@
       <div class="modal-body">
         <div class="quiz-mode-tabs">
           <button id="qmode-choice" class="qmode-tab active" data-qmode="choice">객관식 퀴즈</button>
-          <button id="qmode-dictation" class="qmode-tab" data-qmode="dictation">✍️ 공책 받아쓰기 (Laomedeia 음성)</button>
+          <button id="qmode-dictation" class="qmode-tab" data-qmode="dictation">✍️ 공책 받아쓰기 (음성 퀴즈)</button>
         </div>
 
         <div id="quiz-toolbar-choice" class="quiz-toolbar">
@@ -208,36 +208,44 @@
   <div id="voice-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="voice-modal-title">🎙️ Google AI Studio (Laomedeia) 음성 설정</h3>
+        <h3 id="voice-modal-title">🎙️ 무료 한국어 음성 설정</h3>
         <button class="modal-close" data-close="voice-overlay" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
         <div class="voice-status-box">
           <div class="voice-status-row">
             <span>현재 음성 엔진</span>
-            <strong id="voice-engine-detail">확인 중...</strong>
+            <strong id="voice-engine-detail">브라우저 무료 한국어 TTS</strong>
           </div>
           <p class="voice-desc">
-            Vercel 배포 환경에서는 서버 환경변수 <code>GEMINI_API_KEY</code>를 통해 Google AI Studio <strong>Laomedeia</strong> 보이스(<code>gemini-2.5-flash-preview-tts</code>)가 자동 연결됩니다.
+            API 키나 서버 과금 없이 브라우저 내장 한국어 음성(Web Speech API)으로 100% 무료 동작합니다.
           </p>
         </div>
 
         <div class="form-group" style="margin-top:14px;">
-          <label class="form-label" for="input-gemini-key">개인 Google AI Studio API Key (선택 · 로컬 브라우저 저장)</label>
-          <input id="input-gemini-key" type="password" class="full-input" placeholder="AIza... (서버 키가 없을 때만 사용)" />
-          <p class="print-hint" style="margin-top:8px;">
-            서버 키가 없을 경우 여기에 API 키를 입력하면 브라우저에서 Laomedeia 음성을 바로 사용할 수 있습니다. 키가 없으면 브라우저 기본 한국어 음성으로 자동 대체됩니다.
-          </p>
+          <label class="form-label" for="select-ko-voice">한국어 목소리 선택</label>
+          <select id="select-ko-voice" class="full-input"></select>
+        </div>
+
+        <div class="voice-sliders-grid">
+          <div class="form-group">
+            <label class="form-label" for="range-voice-rate">기본 읽기 속도: <strong id="val-voice-rate">0.95x</strong></label>
+            <input id="range-voice-rate" type="range" min="0.6" max="1.4" step="0.05" value="0.95" class="full-range" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="range-voice-pitch">음높이(톤): <strong id="val-voice-pitch">1.00</strong></label>
+            <input id="range-voice-pitch" type="range" min="0.8" max="1.2" step="0.05" value="1.0" class="full-range" />
+          </div>
         </div>
 
         <div class="voice-test-row">
-          <button id="btn-test-voice" class="btn btn-secondary">🔊 Laomedeia 테스트 (“하늘 천, 땅 지”)</button>
+          <button id="btn-test-voice" class="btn btn-secondary">🔊 음성 테스트 (“하늘 천, 땅 지”)</button>
           <span id="voice-test-msg" class="voice-test-msg"></span>
         </div>
       </div>
       <div class="modal-footer">
-        <button id="btn-clear-key" class="btn btn-secondary">키 지우기</button>
-        <button id="btn-save-key" class="btn btn-primary">저장</button>
+        <button id="btn-reset-voice" class="btn btn-secondary">기본값 복원</button>
+        <button class="btn btn-primary" data-close="voice-overlay">닫기</button>
       </div>
     </div>
   </div>
