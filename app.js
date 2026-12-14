@@ -1,20 +1,59 @@
 (() => {
   "use strict";
 
+  window.EXAM_DATA = window.EXAM_DATA || {};
+  const ORG_INDEXES = {
+    eomun: window.EOMUN_INDEX,
+    daehan: window.DAEHAN_INDEX,
+  };
   const DATASETS = {
-    middle: window.HANJA_MIDDLE,
-    high: window.HANJA_HIGH,
     cheonjamun: window.CHEONJAMUN,
   };
   const STROKES = {
     basics: window.STROKES_BASICS || {},
-    middle: window.STROKES_MIDDLE || {},
-    high: window.STROKES_HIGH || {},
     cheonjamun: window.STROKES_CHEONJAMUN || {},
   };
+  const bundleLoadPromises = {};
+
+  function getActiveLevelKey() {
+    if (!state.org) return "";
+    return `${state.org}:${state.gradeSlug}`;
+  }
+
+  function registerBundle(key) {
+    const b = window.EXAM_DATA[key];
+    if (b) {
+      DATASETS[key] = b;
+      STROKES[key] = b.strokes || {};
+    }
+    return b;
+  }
+
+  // Register any bundles loaded statically in index.html
+  Object.keys(window.EXAM_DATA).forEach(registerBundle);
+
+  function ensureExamBundle(org, slug) {
+    const key = `${org}:${slug}`;
+    if (DATASETS[key]) return Promise.resolve(DATASETS[key]);
+    if (window.EXAM_DATA[key]) return Promise.resolve(registerBundle(key));
+    if (bundleLoadPromises[key]) return bundleLoadPromises[key];
+
+    bundleLoadPromises[key] = new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = `data/${org}-${slug}.js`;
+      s.onload = () => resolve(registerBundle(key) || null);
+      s.onerror = () => resolve(null);
+      document.body.appendChild(s);
+    });
+    return bundleLoadPromises[key];
+  }
 
   const STORAGE_KEY = "hanja1800_completed_v1";
   const VOICE_PREFS_KEY = "hanja_voice_prefs_v1";
+  const AUTH_KEY = "hanja_auth_user_v1";
+  const SAVED_ID_KEY = "hanja_saved_login_id_v1";
+  const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1AvjKkwrBH085qJ_Pfi9Gms8W14d487pOwEtheHpTERw/export?format=csv&gid=2011537635";
+  const SHEET_SCHEDULE_CSV_URL = "https://docs.google.com/spreadsheets/d/1AvjKkwrBH085qJ_Pfi9Gms8W14d487pOwEtheHpTERw/gviz/tq?tqx=out:csv&sheet=" + encodeURIComponent("시험정보");
   const SPEED_MS = { slow: 850, normal: 500, fast: 260 };
 
   // ---------------- BASICS CONTENT ----------------
@@ -137,9 +176,20 @@
   ];
 
   // ---------------- STATE ----------------
+  const MOCK_SUPPORTED_EOMUN = new Set(["8", "7ii", "7", "6ii", "6"]);
   const state = {
-    tab: "middle", // 'basics' | 'middle' | 'high' | 'cheonjamun'
-    day: 1, // 1..45 (middle/high)
+    user: (() => {
+      try {
+        return JSON.parse(localStorage.getItem(AUTH_KEY) || sessionStorage.getItem(AUTH_KEY) || "null");
+      } catch {
+        return null;
+      }
+    })(),
+    org: null, // null (landing) | 'eomun' | 'daehan' | 'cheonjamun'
+    examSchedules: null,
+    tab: "exam", // 'info' | 'basics' | 'exam' | 'mock' | 'cheonjamun'
+    gradeSlug: "6", // active grade slug within active org
+    step: 1, // 1..totalSteps
     cjmUnit: 1, // 1..50 (cheonjamun)
     cjmMask: "none", // 'none' | 'hide-huneum' | 'hide-hanja'
     searchQuery: "",
@@ -148,11 +198,38 @@
     completed: new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]")),
     activeAnim: new Map(),
     tracingBoxes: new Map(),
+    mockGrade: "6",
+    mockMode: "full",
+    mockGenCount: 0,
+    mockPaper: null,
   };
 
   // DOM refs
   const $ = (id) => document.getElementById(id);
   const elBody = document.body;
+  const elLoginScreen = $("login-screen");
+  const elLoginForm = $("login-form");
+  const elLoginId = $("login-id");
+  const elLoginPw = $("login-pw");
+  const elLoginRemember = $("login-remember");
+  const elLoginMsg = $("login-msg");
+  const elLoginSubmit = $("btn-login-submit");
+  const elSignupOverlay = $("signup-overlay");
+  const elSignupForm = $("signup-form");
+  const elSignupId = $("signup-id");
+  const elSignupNickname = $("signup-nickname");
+  const elSignupPw = $("signup-pw");
+  const elSignupPwConfirm = $("signup-pw-confirm");
+  const elSignupMsg = $("signup-msg");
+  const elSignupSubmit = $("btn-signup-submit");
+  const elLandingUserId = $("landing-user-id");
+  const elOrgLanding = $("org-landing");
+  const elAppHeader = $("app-header");
+  const elOrgActivePill = $("org-active-pill");
+  const elSwitchOrgBtn = $("btn-switch-org");
+  const elHeaderLevelTabs = $("header-level-tabs");
+  const elTabMock = $("tab-mock");
+  const elOpenGradeMockBtn = $("btn-open-grade-mock");
   const elLayout = $("app-layout");
   const elSidebar = $("app-sidebar");
   const elSidebarCaption = $("sidebar-caption");
@@ -163,6 +240,7 @@
   const elProgressLabel = $("progress-label");
   const elProgressNums = $("progress-numbers");
   const elProgressFill = $("progress-bar-fill");
+  const elStageBannerLeft = $("stage-banner-left");
   const elStageKicker = $("stage-kicker");
   const elStageTitle = $("stage-title");
   const elStageStats = $("stage-stats");
@@ -177,6 +255,8 @@
   const elMarkDay = $("btn-mark-day");
   const elToggleNums = $("toggle-stroke-nums");
   const elSelectSpeed = $("select-anim-speed");
+  const elGradeSelectWrap = $("grade-select-wrap");
+  const elGradeSelect = $("grade-target-select");
 
   const elQuizOverlay = $("quiz-overlay");
   const elQuizStage = $("quiz-stage");
@@ -204,10 +284,15 @@
 
   function getStrokeData(char, hint) {
     if (hint && STROKES[hint] && STROKES[hint][char]) return STROKES[hint][char];
-    return STROKES.middle[char] || STROKES.high[char] || STROKES.cheonjamun[char] || STROKES.basics[char] || { s: [], m: [] };
+    const activeKey = getActiveLevelKey();
+    if (activeKey && STROKES[activeKey] && STROKES[activeKey][char]) return STROKES[activeKey][char];
+    for (const k of Object.keys(STROKES)) {
+      if (STROKES[k] && STROKES[k][char]) return STROKES[k][char];
+    }
+    return { s: [], m: [] };
   }
 
-  // ---------------- FREE BROWSER VOICE ENGINE (Google 한국의 우선 고정) ----------------
+  // ---------------- GOOGLE KOREAN FEMALE TTS ENGINE (SINGLE AUDIO, ZERO SPEECHSYNTHESIS OVERLAP) ----------------
   function loadVoicePrefs() {
     try {
       const saved = JSON.parse(localStorage.getItem(VOICE_PREFS_KEY) || "{}");
@@ -220,99 +305,169 @@
     }
   }
 
-  function scoreKoreanVoice(v) {
-    const name = (v.name || "").toLowerCase();
-    let score = 0;
-    if (/google\s*한국의|google\s*korean/.test(name)) score += 100;
-    if (/google/.test(name)) score += 40;
-    if ((v.lang || "").toLowerCase().startsWith("ko")) score += 10;
-    if (v.default) score += 5;
-    return score;
-  }
-
   const VoiceEngine = {
     prefs: loadVoicePrefs(),
-    koVoices: [],
     cjmPlaying: false,
     cjmCancelToken: 0,
+    playToken: 0,
     safetyTimer: null,
+    currentAudio: null,
 
     init() {
-      if (!("speechSynthesis" in window)) return;
-      this.refreshVoices();
-      window.speechSynthesis.addEventListener("voiceschanged", () => this.refreshVoices());
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch {}
+      }
+      const nativeTts = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech;
+      if (nativeTts && typeof nativeTts.stop === "function") {
+        try { nativeTts.stop().catch(() => {}); } catch {}
+      }
     },
 
-    refreshVoices() {
-      if (!("speechSynthesis" in window)) return;
-      const all = window.speechSynthesis.getVoices() || [];
-      this.koVoices = all
-        .filter((v) => (v.lang || "").toLowerCase().startsWith("ko"))
-        .sort((a, b) => scoreKoreanVoice(b) - scoreKoreanVoice(a));
-    },
-
-    getActiveVoice() {
-      return this.koVoices.length ? this.koVoices[0] : null;
-    },
+    refreshVoices() {},
 
     savePrefs() {
       localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(this.prefs));
     },
 
-    stopPlayback() {
-      this.cjmCancelToken += 1;
-      this.cjmPlaying = false;
+    _cancelCurrentAudio() {
+      this.playToken += 1;
       if (this.safetyTimer) {
         clearTimeout(this.safetyTimer);
         this.safetyTimer = null;
       }
-      if ("speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
+      if (this.currentAudio) {
+        const old = this.currentAudio;
+        old._cancelled = true;
+        this.currentAudio = null;
+        try {
+          old.pause();
+          old.removeAttribute("src");
+          old.load();
+        } catch {}
       }
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch {}
+      }
+      const nativeTts = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech;
+      if (nativeTts && typeof nativeTts.stop === "function") {
+        try { nativeTts.stop().catch(() => {}); } catch {}
+      }
+    },
+
+    stopPlayback() {
+      this.cjmCancelToken += 1;
+      this.cjmPlaying = false;
+      this._cancelCurrentAudio();
       document.querySelectorAll(".cjm-verse-card.speaking").forEach((el) => el.classList.remove("speaking"));
       document.querySelectorAll(".cjm-char-tile.speaking-char").forEach((el) => el.classList.remove("speaking-char"));
+      document.querySelectorAll(".pair-card.speaking").forEach((el) => el.classList.remove("speaking"));
       const btnPlay = $("btn-cjm-play-all");
       const btnStop = $("btn-cjm-stop");
       if (btnPlay) btnPlay.disabled = false;
       if (btnStop) btnStop.disabled = true;
+      const btnStudyPlay = $("btn-study-play-all");
+      const btnStudyStop = $("btn-study-stop");
+      if (btnStudyPlay) {
+        btnStudyPlay.disabled = false;
+        btnStudyPlay.textContent = "🔊 전체 듣기";
+      }
+      if (btnStudyStop) btnStudyStop.disabled = true;
       if (elCjmNowPlaying) elCjmNowPlaying.classList.add("hidden");
     },
 
     speak(text, _style = "single", rateMultiplier = 1) {
-      return new Promise((resolve) => {
-        if (!("speechSynthesis" in window)) {
-          resolve("unsupported");
-          return;
-        }
-        if (this.safetyTimer) {
-          clearTimeout(this.safetyTimer);
-          this.safetyTimer = null;
-        }
-        window.speechSynthesis.cancel();
+      this._cancelCurrentAudio();
+      const myPlayToken = this.playToken;
 
-        const utt = new SpeechSynthesisUtterance(text);
-        utt.lang = "ko-KR";
-        const activeVoice = this.getActiveVoice();
-        if (activeVoice) utt.voice = activeVoice;
+      return new Promise((resolve) => {
+        const cleanText = String(text || "").trim().replace(/\s+/g, " ");
+        const manifest = window.AUDIO_MANIFEST;
+        const staticSrc = manifest && manifest[cleanText] ? manifest[cleanText] : null;
+        const audioBase = (window.HANJA_AUDIO_BASE_URL || "").replace(/\/+$/, "");
+        const resolvedStatic = staticSrc ? (audioBase ? `${audioBase}/${staticSrc}` : staticSrc) : null;
+        const ttsUrl = resolvedStatic || `/api/tts?q=${encodeURIComponent(cleanText)}&v=sunhi`;
+
         const effectiveRate = Math.max(0.5, Math.min(1.8, (this.prefs.rate || 0.95) * rateMultiplier));
-        utt.rate = effectiveRate;
-        utt.pitch = this.prefs.pitch || 1.0;
+        const isNative = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+        const nativeTts = isNative && window.Capacitor.Plugins ? window.Capacitor.Plugins.TextToSpeech : null;
 
         let settled = false;
-        const done = () => {
+        const finish = (tag) => {
           if (settled) return;
           settled = true;
           if (this.safetyTimer) {
             clearTimeout(this.safetyTimer);
             this.safetyTimer = null;
           }
-          resolve("browser");
+          if (this.currentAudio && this.currentAudio._playToken === myPlayToken) {
+            this.currentAudio = null;
+          }
+          resolve(tag);
         };
 
-        utt.onend = done;
-        utt.onerror = done;
-        this.safetyTimer = setTimeout(done, Math.max(3500, text.length * 450));
-        window.speechSynthesis.speak(utt);
+        const speakNativeOrWeb = async () => {
+          if (myPlayToken !== this.playToken) return finish("cancelled");
+          if (nativeTts && typeof nativeTts.speak === "function") {
+            try {
+              await nativeTts.speak({
+                text: cleanText,
+                lang: "ko-KR",
+                rate: effectiveRate,
+                pitch: this.prefs.pitch || 1.0,
+                volume: 1.0,
+                category: "ambient",
+              });
+              if (myPlayToken !== this.playToken) return finish("cancelled");
+              return finish("native-tts");
+            } catch {}
+          }
+          if (!("speechSynthesis" in window)) return finish("error");
+          try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(cleanText);
+            utter.lang = "ko-KR";
+            utter.rate = effectiveRate;
+            utter.pitch = this.prefs.pitch || 1.0;
+            utter.onend = () => finish("speech-synthesis");
+            utter.onerror = () => finish("error");
+            window.speechSynthesis.speak(utter);
+          } catch {
+            finish("error");
+          }
+        };
+
+        if (nativeTts && !audioBase) {
+          this.safetyTimer = setTimeout(() => {
+            finish("timeout");
+          }, Math.max(6000, text.length * 550));
+          speakNativeOrWeb();
+          return;
+        }
+
+        const audio = new Audio(ttsUrl);
+        audio._cancelled = false;
+        audio._playToken = myPlayToken;
+        audio.playbackRate = effectiveRate;
+        this.currentAudio = audio;
+
+        audio.addEventListener("ended", () => {
+          if (audio._cancelled || myPlayToken !== this.playToken) return finish("cancelled");
+          finish("google-tts");
+        });
+
+        audio.addEventListener("error", () => {
+          if (audio._cancelled || myPlayToken !== this.playToken) return finish("cancelled");
+          speakNativeOrWeb();
+        });
+
+        this.safetyTimer = setTimeout(() => {
+          finish("timeout");
+        }, Math.max(6000, text.length * 550));
+
+        const p = audio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => finish("error"));
+        }
       });
     },
   };
@@ -333,6 +488,9 @@
     } = options;
     const strokes = strokeData.s || [];
     const medians = strokeData.m || [];
+    if (!strokes.length) {
+      return `<div class="tian-fallback-glyph" aria-label="${escapeHtml(char)}">${escapeHtml(char)}</div>`;
+    }
 
     const parts = [];
     if (ghostAll) {
@@ -374,6 +532,9 @@
   function renderFanningStepSvg(strokeData, stepCount) {
     const strokes = strokeData.s || [];
     const medians = strokeData.m || [];
+    if (!strokes.length) {
+      return `<div class="tian-fallback-glyph" aria-label="${escapeHtml(char)}">${escapeHtml(char)}</div>`;
+    }
     const paths = [];
     for (let i = stepCount; i < strokes.length; i++) {
       paths.push(`<path d="${strokes[i]}" fill="#ebe5da" />`);
@@ -406,6 +567,9 @@
 
     const strokes = strokeData.s || [];
     const medians = strokeData.m || [];
+    if (!strokes.length) {
+      return `<div class="tian-fallback-glyph" aria-label="${escapeHtml(char)}">${escapeHtml(char)}</div>`;
+    }
     if (!strokes.length) return;
 
     const svgHolder = boxEl.querySelector(".glyph-svg-holder");
@@ -500,6 +664,7 @@
   }
 
   function toggleTraceMode(boxEl, char, strokeData) {
+    if (!strokeData || !strokeData.s || !strokeData.s.length) return;
     const boxId = boxEl.id;
     stopAnimation(boxId);
 
@@ -612,7 +777,7 @@
     elStageKicker.textContent = "한자쓰기 기초 · 필순과 기본 획";
     elStageTitle.textContent = "필순(筆順) 8대 기본 원칙 · 영자팔법(永字八法) · 구조와 부수";
     elStageStats.textContent = "한자를 바르고 균형 있게 쓰기 위한 8가지 필순 원칙과 기본 붓놀림을 직접 눌러 익혀보세요.";
-    elMarkDay.classList.add("hidden");
+    if (elMarkDay) elMarkDay.classList.add("hidden");
     elPagination.classList.add("hidden");
 
     const rulesHtml = STROKE_RULES.map((rule) => {
@@ -722,10 +887,11 @@
     `;
   }
 
-  // ---------------- MIDDLE / HIGH 2-CHAR CARDS ----------------
+  // ---------------- GRADE CHAR CARDS (2-CHAR PAIR OR 1-CHAR SINGLE) ----------------
   function renderCharPanelHtml(chObj, levelKey, boxId) {
     const strokeData = getStrokeData(chObj.hanja, levelKey);
-    const totalStrokes = strokeData.s.length || chObj.strokeCount;
+    const hasStrokes = (strokeData.s || []).length > 0;
+    const totalStrokes = hasStrokes ? strokeData.s.length : (chObj.strokeCount || 0);
     const altHtml = chObj.altReadings && chObj.altReadings.length
       ? `<div class="char-alt">다음자: ${escapeHtml(chObj.altReadings.join(" · "))}</div>`
       : "";
@@ -738,14 +904,32 @@
       .join("");
 
     const fanSteps = [];
-    for (let k = 1; k <= totalStrokes; k++) {
-      fanSteps.push(
-        `<div class="fan-step" data-box="${boxId}" data-step="${k}" title="${k}획까지 보기">` +
-          `<span class="fan-step-num">${k}</span>` +
-          renderFanningStepSvg(strokeData, k) +
-        `</div>`
-      );
+    if (hasStrokes) {
+      for (let k = 1; k <= strokeData.s.length; k++) {
+        fanSteps.push(
+          `<div class="fan-step" data-box="${boxId}" data-step="${k}" title="${k}획까지 보기">` +
+            `<span class="fan-step-num">${k}</span>` +
+            renderFanningStepSvg(strokeData, k) +
+          `</div>`
+        );
+      }
     }
+
+    const fanSectionHtml = hasStrokes
+      ? `
+        <div class="fanning-section">
+          <div class="fanning-title">
+            <span>단계별 획순도 (먹색: 이전 획 · 주홍: 현재 획)</span>
+            <span>총 ${totalStrokes}획</span>
+          </div>
+          <div class="fanning-strip">${fanSteps.join("")}</div>
+        </div>
+      `
+      : `
+        <div class="fanning-section">
+          <div class="fanning-empty-note">희귀 한자(${totalStrokes || "-"}획)는 SVG 필순 애니메이션 대신 기본 자형과 훈·음 정보를 제공합니다.</div>
+        </div>
+      `;
 
     return `
       <div class="char-panel">
@@ -755,72 +939,442 @@
               <div class="glyph-svg-holder">${renderMainGlyphSvg(chObj.hanja, strokeData)}</div>
             </div>
             <div class="char-controls">
-              <button class="ctrl-btn btn-play" data-box="${boxId}">▶ 획순</button>
-              <button class="ctrl-btn btn-trace" data-box="${boxId}">✍️ 따라쓰기</button>
+              <button class="ctrl-btn btn-play" data-box="${boxId}" ${hasStrokes ? "" : "disabled"}>▶ 획순</button>
+              <button class="ctrl-btn btn-trace" data-box="${boxId}" ${hasStrokes ? "" : "disabled"}>✍️ 따라쓰기</button>
               <button class="ctrl-btn btn-speak-char" data-tts="${escapeHtml(chObj.hun + " " + chObj.eum)}" title="훈·음 듣기">🔊</button>
             </div>
             <div class="trace-status"></div>
           </div>
 
           <div class="char-info">
-            <div class="huneum-row">
-              <span class="char-hun">${escapeHtml(chObj.hun)}</span>
-              <span class="char-eum">${escapeHtml(chObj.eum)}</span>
-            </div>
             ${altHtml}
-            <div class="char-meta">
-              <span>부수 <strong>${escapeHtml(chObj.radical)}</strong> (${escapeHtml(chObj.radicalName || chObj.radical)})</span>
-              <span>총 <strong>${totalStrokes}획</strong></span>
-            </div>
             ${exHtml ? `<div class="char-examples"><span class="ex-label">활용어</span>${exHtml}</div>` : ""}
           </div>
         </div>
-
-        <div class="fanning-section">
-          <div class="fanning-title">
-            <span>단계별 획순도 (먹색: 이전 획 · 주홍: 현재 획)</span>
-            <span>총 ${totalStrokes}획</span>
-          </div>
-          <div class="fanning-strip">${fanSteps.join("")}</div>
-        </div>
+        ${fanSectionHtml}
       </div>
     `;
   }
 
-  function renderPairCardHtml(pair, levelKey, dayNum) {
+  function renderPairCardHtml(pair, levelKey, stepNum) {
     const isDone = state.completed.has(pair.id);
-    const levelLabel = levelKey === "middle" ? "중등" : "고등";
-    const typeBadge =
-      pair.pairType === "word"
-        ? `<span class="badge badge-word">한자어쌍</span>`
-        : `<span class="badge badge-theme">${escapeHtml(pair.themeLabel || "연관쌍")}</span>`;
-
-    const box1 = nextUid("box");
-    const box2 = nextUid("box");
+    const ds = DATASETS[levelKey];
+    const orgLabel = (ds && ds.meta && ds.meta.orgName) || "";
+    const levelLabel = (ds && ds.meta && ds.meta.label) || levelKey;
+    const chObj = pair.chars[0];
+    const fmtClass = pair.examFormat === "write" ? "badge-write" : "badge-obj";
+    const fmtBadge = pair.examFormatLabel
+      ? `<span class="badge ${fmtClass}">${escapeHtml(pair.examFormatLabel)}</span>`
+      : "";
+    const writeSubBadge = pair.writeBadge
+      ? `<span class="badge ${pair.writeBadge === "쓰기 미출제" ? "badge-nowrite" : "badge-write-sub"}">${escapeHtml(pair.writeBadge)}</span>`
+      : "";
+    const pastBadge = pair.examCount > 0
+      ? `<span class="badge badge-past">기출 ${pair.examCount}회</span>`
+      : "";
 
     return `
       <article class="pair-card ${isDone ? "done" : ""}" data-pair-id="${pair.id}">
         <header class="pair-card-header">
           <div class="pair-header-left">
             <div class="pair-word-group">
-              <span class="pair-hanja">${escapeHtml(pair.word)}</span>
-              <span class="pair-reading">${escapeHtml(pair.reading)}</span>
+              <span class="pair-hanja">${escapeHtml(chObj.hanja)}</span>
+              <span class="pair-reading">${escapeHtml(chObj.hun)} ${escapeHtml(chObj.eum)}</span>
             </div>
             <div class="pair-badges">
-              <span class="badge">${levelLabel} Day ${String(dayNum).padStart(2, "0")} · #${String(pair.seq).padStart(3, "0")}</span>
-              ${typeBadge}
+              <span class="badge">${escapeHtml(orgLabel ? `${orgLabel} ${levelLabel}` : levelLabel)} Day ${stepNum} · #${String(pair.seq).padStart(3, "0")}</span>
+              ${fmtBadge}
+              ${writeSubBadge}
+              ${pastBadge}
             </div>
           </div>
-          <div class="pair-meaning">${escapeHtml(pair.meaning)}</div>
+          <div class="pair-meaning">부수 <strong>${escapeHtml(chObj.radical)}</strong> (${escapeHtml(chObj.radicalName || chObj.radical)}) · 총 <strong>${chObj.strokeCount || "-"}획</strong></div>
           <button class="btn-done ${isDone ? "checked" : ""}" data-toggle-done="${pair.id}">
             ${isDone ? "✓ 학습 완료" : "완료 체크"}
           </button>
         </header>
-        <div class="char-grid">
-          ${renderCharPanelHtml(pair.chars[0], levelKey, box1)}
-          ${renderCharPanelHtml(pair.chars[1], levelKey, box2)}
+        <div class="char-grid single-col">
+          ${renderCharPanelHtml(chObj, levelKey, nextUid("box"))}
         </div>
       </article>
+    `;
+  }
+
+  // ---------------- ORG-ONLY EXAM INFO TAB ----------------
+  function buildOrgScheduleTableHtml(orgKeyword) {
+    if (state.examSchedules === null) {
+      loadAndRenderSchedules().then(() => {
+        if (state.tab === "examinfo") renderExamInfoTab();
+      });
+      return `<div class="info-note-box">시험 일정을 불러오는 중입니다...</div>`;
+    }
+    const rows = (state.examSchedules || [])
+      .filter((r) => r.org.includes(orgKeyword))
+      .map((r) => ({ ...r, dday: diffDaysFromToday(parseYmdLocal(r.examDate)) }))
+      .sort((a, b) => a.examDate.localeCompare(b.examDate));
+
+    if (!rows.length) {
+      return `<div class="info-note-box">등록된 시험 일정이 없습니다. 공식 홈페이지에서 최신 일정을 확인하세요.</div>`;
+    }
+
+    const nextUpcoming = rows.find((r) => r.dday !== null && r.dday >= 0);
+    const body = rows.map((r) => {
+      const regSt = getRegStatusText(r.reg);
+      const ddayText =
+        r.dday === null ? "-" : r.dday > 0 ? `D-${r.dday}` : r.dday === 0 ? "D-Day" : "종료";
+      const isNext = nextUpcoming && nextUpcoming.examDate === r.examDate && nextUpcoming.kind === r.kind;
+      return `
+        <tr class="${isNext ? "highlight-row" : ""}">
+          <td><strong>${escapeHtml(r.kind || "정기")}</strong></td>
+          <td>${escapeHtml(r.reg || "-")}</td>
+          <td><strong>${escapeHtml(r.examDate || "-")}</strong></td>
+          <td>${escapeHtml(r.resultDate || "-")}</td>
+          <td>${escapeHtml(regSt.text)} · <strong>${escapeHtml(ddayText)}</strong></td>
+        </tr>
+      `;
+    }).join("");
+
+    return `
+      <div class="info-table-wrap">
+        <table class="info-table">
+          <thead><tr><th>구분</th><th>원서접수일</th><th>시험일</th><th>합격발표일</th><th>진행 상태</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function getOrgRegistrationButtonState(orgKeyword) {
+    if (state.examSchedules === null) {
+      return { openNow: false, label: "인터넷 원서접수 (일정 확인중)" };
+    }
+    const rows = (state.examSchedules || []).filter((r) => r.org.includes(orgKeyword));
+    const openRow = rows.find((r) => getRegStatusText(r.reg).openNow);
+    if (openRow) {
+      return { openNow: true, label: "인터넷 원서접수처 (접수중) ↗" };
+    }
+    const upcomingStarts = rows
+      .map((r) => {
+        const first = String(r.reg || "").split("~")[0];
+        return diffDaysFromToday(parseYmdLocal(first));
+      })
+      .filter((d) => d !== null && d > 0)
+      .sort((a, b) => a - b);
+
+    if (upcomingStarts.length > 0) {
+      return { openNow: false, label: `인터넷 원서접수 (접수 전 · D-${upcomingStarts[0]})` };
+    }
+    return { openNow: false, label: "인터넷 원서접수 (접수 마감)" };
+  }
+
+  function renderExamInfoTab() {
+    const isEomun = state.org === "eomun";
+    const orgName = isEomun ? "사단법인 한국어문회" : "사단법인 대한검정회";
+    elStageKicker.textContent = `시험정보 · ${orgName} 공식 안내`;
+    elStageTitle.textContent = isEomun
+      ? "한국어문회 한자능력급수 시험 안내 (종류 · 일정 · 급수 · 출제 · 합격 · 시상 · 응시료)"
+      : "대한검정회 한자급수자격검정 안내 (종류 · 일정 · 급수 · 출제 · 합격 · 시상 · 응시료)";
+    elStageStats.textContent = isEomun
+      ? "한국어문회 8급~특급(5,978자) 시험 전용 안내입니다."
+      : "대한검정회 8급~대사범(4,998자) 시험 전용 안내입니다.";
+    if (elMarkDay) elMarkDay.classList.add("hidden");
+    elPagination.classList.add("hidden");
+
+    const EI = window.EXAM_INFO;
+    if (isEomun) {
+      const parsedNums = EI.eomun.grades.map((r) => Number(String(r[1]).replace(/,/g, "")) || 0);
+      const gradeRows = EI.eomun.grades.map((r, idx) => {
+        const curTotal = parsedNums[idx];
+        const prevTotal = idx + 1 < parsedNums.length ? parsedNums[idx + 1] : 0;
+        const delta = curTotal - prevTotal;
+        const deltaText = prevTotal === 0 ? `${curTotal.toLocaleString()}자` : `+${delta.toLocaleString()}자`;
+        const scopeText = r[0] === "8급" ? "8급" : `8급 ~ ${r[0]}`;
+        return `
+          <tr class="${["6급", "4급", "3급"].includes(r[0]) ? "highlight-row" : ""}">
+            <td><strong>${escapeHtml(r[0])}</strong></td>
+            <td>${escapeHtml(deltaText)}</td>
+            <td><strong>${escapeHtml(r[1])}자</strong></td>
+            <td><strong>${r[2] === "-" ? "-" : `${escapeHtml(r[2])}자`}</strong></td>
+            <td>${escapeHtml(scopeText)}</td>
+            <td class="left">${escapeHtml(r[3])}</td>
+          </tr>
+        `;
+      }).join("");
+
+      const qTypeRows = EI.eomun.questionTypes.map((r) => `
+        <tr><td class="left"><strong>${escapeHtml(r[0])}</strong></td><td class="left">${escapeHtml(r[1])}</td></tr>
+      `).join("");
+
+      const bpHeaders = ["유형", "특급", "특급II", "1급", "2급", "3급", "3급II", "4급", "4급II", "5급", "5급II", "6급", "6급II", "7급", "7급II", "8급"];
+      const bpRows = EI.eomun.blueprints.map((r, idx) => `
+        <tr class="${idx === EI.eomun.blueprints.length - 1 ? "highlight-row" : ""}">
+          ${r.map((cell, ci) => `<td class="${ci === 0 ? "left" : ""}">${escapeHtml(cell)}</td>`).join("")}
+        </tr>
+      `).join("");
+
+      const passRows = EI.eomun.passing.map((r) => `
+        <tr><td><strong>${escapeHtml(r[0])}</strong></td><td>${r[1]}문항</td><td><strong>${r[2]}문항</strong></td><td>${escapeHtml(r[3])}</td></tr>
+      `).join("");
+
+      const awardHeaders = ["구분", "특급·특급II·1급", "2급·3급", "3급II", "4급·4급II", "5급·5급II", "6급", "6급II", "7급", "7급II", "8급"];
+      const awardRows = EI.eomun.awards.map((r) => `
+        <tr>${r.map((cell, ci) => `<td class="${ci === 0 ? "left" : ""}">${escapeHtml(cell)}</td>`).join("")}</tr>
+      `).join("");
+
+      const eomunRegBtn = getOrgRegistrationButtonState("한국어문회");
+      const eomunRegHtml = eomunRegBtn.openNow
+        ? `<a class="info-official-link secondary" href="https://exm.hanja.re.kr" target="_blank" rel="noopener noreferrer">${escapeHtml(eomunRegBtn.label)}</a>`
+        : `<button type="button" class="info-official-link disabled" disabled>${escapeHtml(eomunRegBtn.label)}</button>`;
+
+      elCardsContainer.innerHTML = `
+        <section class="basics-section">
+          <h3 class="basics-section-title">1. 시험의 종류 및 공식 안내 링크</h3>
+          <div class="info-compare-grid">
+            <div class="info-card-box">
+              <h4>정기시험 (전 급수 · 8급 ~ 특급)</h4>
+              <ul class="info-kv-list">
+                <li><strong>응시 가능 급수:</strong> <strong>특급 ~ 8급</strong> 전체 15개 급수</li>
+                <li><strong>자격 구분:</strong> 국가공인(특급·특급II·1급·2급·3급·3급II) + 등록민간자격(4급~8급) 모두 응시 가능</li>
+                <li><strong>시행 방식:</strong> 전국 고사장 현장 필기시험 (연 4회 내외 정기 시행)</li>
+              </ul>
+            </div>
+            <div class="info-card-box">
+              <h4>수시시험 (기초·교육 급수 · 8급 ~ 4급)</h4>
+              <ul class="info-kv-list">
+                <li><strong>응시 가능 급수:</strong> <strong>4급 · 4급II · 5급 · 5급II · 6급 · 6급II · 7급 · 7급II · 8급</strong></li>
+                <li><strong>유의 사항:</strong> 국가공인 급수(3급II ~ 특급)는 수시시험에서 응시할 수 없으며 <strong>정기시험</strong>으로만 응시 가능합니다.</li>
+                <li><strong>환불 기준:</strong> 정기시험과 별도 규정이 적용될 수 있으므로 회차별 공고 확인 필요</li>
+              </ul>
+            </div>
+          </div>
+          <div class="info-link-box">
+            <span>📌 <strong>자세한 시험 정보는 아래 링크에서 확인하세요.</strong> (원서접수 · 고사장 · 세부 요강)</span>
+            <div class="info-link-actions">
+              <a class="info-official-link" href="https://www.hanja.re.kr" target="_blank" rel="noopener noreferrer">한국어문회 공식 홈페이지 ↗</a>
+              ${eomunRegHtml}
+            </div>
+          </div>
+        </section>
+
+        <section class="basics-section">
+          <h3 class="basics-section-title">2. 시험 일정</h3>
+          <p class="basics-section-desc">가장 가까운 예정 시험 행이 강조 표시됩니다. 원서접수·발표일과 D-Day를 함께 확인할 수 있습니다.</p>
+          ${buildOrgScheduleTableHtml("한국어문회")}
+        </section>
+
+        <section class="basics-section">
+          <h3 class="basics-section-title">3. 급수별 배정 한자 및 누적 암기량 (15개 급수 · 총 5,978자)</h3>
+          <p class="basics-section-desc">모든 급수는 <strong>하위 급수 한자가 누적 포함</strong>됩니다. 예를 들어 <strong>6급</strong>을 응시하려면 8급(50)+7급II(+50)+7급(+50)+6급II(+75)+6급(+75) = <strong>총 300자(쓰기 150자)</strong>를 암기해야 합니다.</p>
+          <div class="info-table-wrap">
+            <table class="info-table">
+              <thead><tr><th>급수</th><th>신규 배정(읽기)</th><th>누적 총 읽기</th><th>누적 총 쓰기</th><th>누적 암기 범위</th><th class="left">수준 및 특성</th></tr></thead>
+              <tbody>${gradeRows}</tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="basics-section">
+          <h3 class="basics-section-title">4. 문제 유형별 급수 및 출제 기준 (13종)</h3>
+          <div class="info-table-wrap">
+            <table class="info-table">
+              <thead><tr><th class="left">문제 유형</th><th class="left">설명</th></tr></thead>
+              <tbody>${qTypeRows}</tbody>
+            </table>
+          </div>
+          <div class="info-table-wrap" style="margin-top:14px;">
+            <table class="info-table">
+              <thead><tr>${bpHeaders.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>
+              <tbody>${bpRows}</tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="basics-section">
+          <h3 class="basics-section-title">5. 합격 기준</h3>
+          <p class="basics-section-desc">특급·특급II·1급은 80% 이상, 2급~8급은 70% 이상 득점 시 합격입니다 (1문항당 1점).</p>
+          <div class="info-table-wrap">
+            <table class="info-table">
+              <thead><tr><th>급수 구분</th><th>출제 문항</th><th>합격 문항</th><th>합격 비율</th></tr></thead>
+              <tbody>${passRows}</tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="basics-section">
+          <h3 class="basics-section-title">6. 시상 기준</h3>
+          <div class="info-table-wrap">
+            <table class="info-table">
+              <thead><tr>${awardHeaders.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>
+              <tbody>${awardRows}</tbody>
+            </table>
+          </div>
+          <div class="info-note-box">※ 대학생·일반인·군인은 시상 대상에 해당되지 않습니다.</div>
+        </section>
+
+        <section class="basics-section">
+          <h3 class="basics-section-title">7. 응시료 · 급수증 발급비 · 환불 규정</h3>
+          <div class="info-compare-grid">
+            <div class="info-card-box">
+              <h4>공인민간자격 (특급 · 특급II · 1급 · 2급 · 3급 · 3급II)</h4>
+              <ul class="info-kv-list">
+                <li><strong>자격발급기관:</strong> 사단법인 한국어문회 (등록번호 2008-0645 / 공인번호 교육부 제2023-11호)</li>
+                <li><strong>응시료:</strong> 특급·특급II·1급 <strong>50,000원</strong> / 2급·3급·3급II <strong>30,000원</strong></li>
+                <li><strong>급수증 발급비:</strong> 인터넷 출력 무료 (상장형 2,000원 / 카드형 3,000원 + 등기우편료 4,000원)</li>
+                <li><strong>환불규정:</strong> 접수마감일까지 100%, 시험일-5일까지 50%, 시험일-4일 이후 환불 불가</li>
+              </ul>
+            </div>
+            <div class="info-card-box">
+              <h4>등록(비공인)민간자격 (4급 ~ 8급)</h4>
+              <ul class="info-kv-list">
+                <li><strong>자격종류:</strong> 등록(비공인)민간자격 (등록번호 2008-0645, 민간자격정보서비스 www.pqi.or.kr)</li>
+                <li><strong>응시료:</strong> 4급·4급II·5급·5급II·6급·6급II·7급·7급II·8급 <strong>25,000원</strong></li>
+                <li><strong>급수증 발급비:</strong> 인터넷 출력 무료 (제작 발급 시 상장형 2,000원 / 카드형 3,000원 + 등기 4,000원)</li>
+                <li><strong>환불규정:</strong> 접수마감일까지 100%, 시험일-5일까지 50%, 시험일-4일 이후 환불 불가</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const schedRows = EI.daehan.schedule.map((r) => `
+      <tr><td><strong>${escapeHtml(r[0])}</strong></td><td>${escapeHtml(r[1])}</td><td class="left">${escapeHtml(r[2])}</td></tr>
+    `).join("");
+    const daehanTotals = EI.daehan.subjects.map((r) => {
+      const m = String(r[1]).match(/한자\s*([\d,]+)/);
+      return m ? Number(m[1].replace(/,/g, "")) : 0;
+    });
+    const subjRows = EI.daehan.subjects.map((r, idx) => {
+      const curTotal = daehanTotals[idx];
+      const prevTotal = idx + 1 < daehanTotals.length ? daehanTotals[idx + 1] : 0;
+      const deltaText = curTotal === 0 ? "고전문헌" : prevTotal === 0 ? `${curTotal.toLocaleString()}자` : `+${(curTotal - prevTotal).toLocaleString()}자`;
+      const totalText = curTotal === 0 ? "5,000자+" : `${curTotal.toLocaleString()}자`;
+      const scopeText = r[0] === "8급" ? "8급" : `8급 ~ ${r[0]}`;
+      return `
+        <tr class="${["6급", "4급", "3급"].includes(r[0]) ? "highlight-row" : ""}">
+          <td><strong>${escapeHtml(r[0])}</strong></td>
+          <td>${escapeHtml(deltaText)}</td>
+          <td><strong>${escapeHtml(totalText)}</strong></td>
+          <td>${escapeHtml(scopeText)}</td>
+          <td class="left">${escapeHtml(r[1])}</td>
+          <td>${escapeHtml(r[2])}</td>
+          <td>${escapeHtml(r[3])}</td>
+          <td>${escapeHtml(r[4])}</td>
+        </tr>
+      `;
+    }).join("");
+    const passRows = EI.daehan.passing.map((r) => `
+      <tr><td><strong>${escapeHtml(r[0])}</strong></td><td class="left">${escapeHtml(r[1])}</td><td><strong>${escapeHtml(r[2])}</strong></td></tr>
+    `).join("");
+
+    const daehanRegBtn = getOrgRegistrationButtonState("대한검정회");
+    const daehanRegHtml = daehanRegBtn.openNow
+      ? `<a class="info-official-link secondary" href="https://www.hanja.ne.kr" target="_blank" rel="noopener noreferrer">${escapeHtml(daehanRegBtn.label)}</a>`
+      : `<button type="button" class="info-official-link disabled" disabled>${escapeHtml(daehanRegBtn.label)}</button>`;
+
+    elCardsContainer.innerHTML = `
+      <section class="basics-section">
+        <h3 class="basics-section-title">1. 시험의 종류 및 공식 안내 링크</h3>
+        <div class="info-compare-grid">
+          <div class="info-card-box">
+            <h4>정기검정 · 현장 필기시험 (전 등급 · 8급 ~ 대사범)</h4>
+            <ul class="info-kv-list">
+              <li><strong>응시 가능 등급:</strong> <strong>8급 ~ 대사범</strong> 전체 등급</li>
+              <li><strong>입실 및 시험 시작:</strong> 오후 1시 40분 전국 동시 입실 완료 (13:40 이후 입실 불가) · 오후 2시 정각 시작</li>
+              <li><strong>자격 구분:</strong> 국가공인(2급 ~ 대사범) 및 등록민간자격(8급 ~ 준2급) 모두 시행</li>
+            </ul>
+          </div>
+          <div class="info-card-box">
+            <h4>온라인시험 · 자기주도형 (8급 ~ 3급)</h4>
+            <ul class="info-kv-list">
+              <li><strong>응시 가능 등급:</strong> 등록민간자격 <strong>8급 ~ 3급</strong> (8급·7급·6급·준5급·5급·준4급·4급·준3급·3급)</li>
+              <li><strong>응시 환경:</strong> 윈도우 PC 또는 지원 태블릿 전용 (아이폰·맥북·아이패드 등 애플 기기 응시 불가)</li>
+              <li><strong>유의 사항:</strong> 온라인 접수 시 결제 수수료(1,000원) 별도 부과</li>
+            </ul>
+          </div>
+        </div>
+        <div class="info-link-box">
+          <span>📌 <strong>자세한 시험 정보는 아래 링크에서 확인하세요.</strong> (원서접수 · 시험요강 · 공지사항)</span>
+          <div class="info-link-actions">
+            <a class="info-official-link" href="https://www.hanja.ne.kr" target="_blank" rel="noopener noreferrer">대한검정회 공식 홈페이지 ↗</a>
+            ${daehanRegHtml}
+          </div>
+        </div>
+      </section>
+
+      <section class="basics-section">
+        <h3 class="basics-section-title">2. 시험 일정 및 시험 시간 안내</h3>
+        <p class="basics-section-desc">가장 가까운 예정 시험 행이 강조 표시됩니다. 아래 등급별 시험 시간표도 함께 확인하세요.</p>
+        ${buildOrgScheduleTableHtml("대한검정회")}
+        <div class="info-table-wrap" style="margin-top:14px;">
+          <table class="info-table">
+            <thead><tr><th>등급</th><th>총 소요시간</th><th class="left">세부 일정</th></tr></thead>
+            <tbody>${schedRows}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="basics-section">
+        <h3 class="basics-section-title">3. 급수별 배정 한자 및 누적 암기량 (15개 등급 · 총 5,000자+)</h3>
+        <p class="basics-section-desc">상위 등급은 하위 등급의 선정한자가 <strong>누적 포함</strong>됩니다. 예를 들어 <strong>6급</strong>은 8급(30)+7급(+20)+6급(+20) = <strong>총 70자</strong>를 암기해야 합니다.</p>
+        <div class="info-table-wrap">
+          <table class="info-table">
+            <thead><tr><th>등급</th><th>신규 한자</th><th>누적 총 한자</th><th>누적 암기 범위</th><th class="left">검정과목</th><th>문항수</th><th>시험시간</th><th>출제형식</th></tr></thead>
+            <tbody>${subjRows}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="basics-section">
+        <h3 class="basics-section-title">4. 문제 유형별 급수 및 출제 기준</h3>
+        <div class="info-table-wrap">
+          <table class="info-table">
+            <thead><tr><th>등급 구분</th><th class="left">출제 형식</th><th class="left">주요 평가 영역</th></tr></thead>
+            <tbody>
+              <tr><td><strong>8급 ~ 7급</strong></td><td class="left">객관식 25문항 (40분)</td><td class="left">기초 한자 훈·음, 독음, 부수·획수·필순 기초</td></tr>
+              <tr><td><strong>6급 ~ 3급</strong></td><td class="left">객관식 50문항 (40분)</td><td class="left">독음, 훈·음, 반의어/동의어, 동음이의어, 성어·어휘 활용</td></tr>
+              <tr><td><strong>준2급 ~ 2급</strong></td><td class="left">객관식 50 + 주관식 50 (총 100문항, 60분)</td><td class="left">한문지식(1,500~2,000자) + 초급한문 Ⅰ·Ⅱ 및 한자 쓰기</td></tr>
+              <tr><td><strong>준1급 ~ 사범</strong></td><td class="left">객관식 50 + 주관식 100 (총 150문항, 90분)</td><td class="left">한문지식(2,500~5,000자) + 중급/고급한문 원전 독해·쓰기</td></tr>
+              <tr><td><strong>대사범</strong></td><td class="left">10개 지문 100문항 (60분)</td><td class="left">대학·논어·맹자·중용·고문진보·사략 국역 및 논술</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="basics-section">
+        <h3 class="basics-section-title">5. 합격 기준</h3>
+        <div class="info-table-wrap">
+          <table class="info-table">
+            <thead><tr><th>등급</th><th class="left">배점 및 합격 점수</th><th>합격 문항 수</th></tr></thead>
+            <tbody>${passRows}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="basics-section">
+        <h3 class="basics-section-title">6. 시상 기준</h3>
+        <div class="info-note-box">
+          대한검정회 성적우수자 시상(장학/표창) 기준은 시행 회차 및 응시 대상별 공고에 따라 운영됩니다. 세부 시상 요강은 <a href="https://www.hanja.ne.kr" target="_blank" rel="noopener noreferrer">대한검정회 공식 홈페이지</a> 공지사항을 확인해 주세요.
+        </div>
+      </section>
+
+      <section class="basics-section">
+        <h3 class="basics-section-title">7. 응시료 · 결제 수수료 안내</h3>
+        <div class="info-table-wrap">
+          <table class="info-table">
+            <thead><tr><th>등급 구간</th><th>정기검정 (현장)</th><th>온라인시험 (8급~3급)</th><th class="left">비고</th></tr></thead>
+            <tbody>
+              <tr><td><strong>8급 ~ 5급</strong></td><td>20,000원</td><td>20,000원</td><td class="left">온라인 시험 접수 시 결제 수수료 1,000원 별도</td></tr>
+              <tr><td><strong>준4급 ~ 준3급</strong></td><td>22,000원</td><td>22,000원</td><td class="left">온라인 시험 접수 시 결제 수수료 1,000원 별도</td></tr>
+              <tr><td><strong>3급</strong></td><td>25,000원</td><td>25,000원</td><td class="left">온라인 시험은 등록민간자격(8급~3급)만 시행</td></tr>
+              <tr><td><strong>준2급 ~ 2급</strong></td><td>25,000원</td><td>미시행</td><td class="left">정기검정(현장 필기)만 응시 가능</td></tr>
+              <tr><td><strong>준1급 ~ 1급</strong></td><td>40,000원</td><td>미시행</td><td class="left">정기검정(현장 필기)만 응시 가능</td></tr>
+              <tr><td><strong>사범 ~ 대사범</strong></td><td>58,000원</td><td>미시행</td><td class="left">정기검정(현장 필기)만 응시 가능</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     `;
   }
 
@@ -937,12 +1491,57 @@
 
     if (myToken === VoiceEngine.cjmCancelToken) {
       VoiceEngine.stopPlayback();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  async function playStudyStepSequence() {
+    const levelKey = getActiveLevelKey();
+    const ds = DATASETS[levelKey];
+    if (!ds) return;
+    const stepObj = ds.steps[state.step - 1];
+    if (!stepObj || !stepObj.pairs || !stepObj.pairs.length) return;
+
+    VoiceEngine.stopPlayback();
+    VoiceEngine.cjmPlaying = true;
+    const myToken = VoiceEngine.cjmCancelToken;
+    const btnPlay = $("btn-study-play-all");
+    const btnStop = $("btn-study-stop");
+    if (btnPlay) btnPlay.disabled = true;
+    if (btnStop) btnStop.disabled = false;
+
+    const pairs = stepObj.pairs;
+    for (let i = 0; i < pairs.length; i++) {
+      if (myToken !== VoiceEngine.cjmCancelToken) return;
+      const p = pairs[i];
+      const chObj = p.chars && p.chars[0];
+      if (!chObj) continue;
+
+      document.querySelectorAll(".pair-card.speaking").forEach((el) => el.classList.remove("speaking"));
+      const card = document.querySelector(`.pair-card[data-pair-id="${p.id}"]`);
+      if (card) {
+        card.classList.add("speaking");
+        card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+
+      const ttsText = `${chObj.hun} ${chObj.eum}`.trim();
+      if (btnPlay) {
+        btnPlay.textContent = `🔊 ${i + 1}/${pairs.length} (${chObj.hanja})`;
+      }
+      await VoiceEngine.speak(ttsText, "single", 1);
+      if (myToken !== VoiceEngine.cjmCancelToken) return;
+      await waitMs(250);
+    }
+
+    if (myToken === VoiceEngine.cjmCancelToken) {
+      VoiceEngine.stopPlayback();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 
   // ---------------- SIDEBAR & STAGE RENDER ----------------
   function updateSidebarAndProgress() {
-    if (state.tab === "basics") {
+    if (!state.org || state.tab === "info" || state.tab === "basics" || state.tab === "mock") {
       elSidebar.classList.add("hidden");
       elLayout.classList.add("no-sidebar");
       return;
@@ -977,44 +1576,59 @@
       return;
     }
 
-    const ds = DATASETS[state.tab];
+    const levelKey = getActiveLevelKey();
+    const ds = DATASETS[levelKey];
+    if (!ds) {
+      elDayList.innerHTML = "";
+      elProgressLabel.textContent = "로딩 중...";
+      elProgressNums.textContent = "";
+      elProgressFill.style.width = "0%";
+      return;
+    }
     const totalPairs = ds.meta.totalPairs;
     let doneCount = 0;
-    const dayButtons = ds.days.map((d) => {
-      const dayDone = d.pairs.filter((p) => state.completed.has(p.id)).length;
-      doneCount += dayDone;
-      const isActive = !state.searchQuery && state.day === d.day;
-      const isComplete = dayDone === d.pairs.length;
+    const stepButtons = ds.steps.map((st) => {
+      const stDone = st.pairs.filter((p) => state.completed.has(p.id)).length;
+      doneCount += stDone;
+      const isActive = !state.searchQuery && state.step === st.step;
+      const isComplete = stDone === st.pairs.length;
       return `
-        <button class="day-item ${isActive ? "active" : ""}" data-day="${d.day}">
+        <button class="day-item ${isActive ? "active" : ""}" data-step="${st.step}">
           <div class="day-item-main">
-            <div class="day-item-num">Day ${String(d.day).padStart(2, "0")}</div>
-            <div class="day-item-preview">${escapeHtml(d.title)}</div>
+            <div class="day-item-num">Day ${st.step} (${st.pairs.length}자)</div>
+            <div class="day-item-preview">${escapeHtml(st.title)}</div>
           </div>
-          <span class="day-item-badge ${isComplete ? "complete" : ""}">${dayDone}/${d.pairs.length}</span>
+          <span class="day-item-badge ${isComplete ? "complete" : ""}">${stDone}/${st.pairs.length}</span>
         </button>
       `;
     });
 
-    elDayList.innerHTML = dayButtons.join("");
-    const pct = Math.round((doneCount / totalPairs) * 100);
-    elProgressLabel.textContent = state.tab === "middle" ? "중등 학습 진도" : "고등 학습 진도";
-    elProgressNums.textContent = `${doneCount} / ${totalPairs}쌍 (${pct}%)`;
+    elDayList.innerHTML = stepButtons.join("");
+    const pct = totalPairs ? Math.round((doneCount / totalPairs) * 100) : 0;
+    elProgressLabel.textContent = `${ds.meta.orgName} ${ds.meta.label} 진도`;
+    elProgressNums.textContent = `${doneCount} / ${totalPairs}자 (${pct}%)`;
     elProgressFill.style.width = `${pct}%`;
-    elSidebarCaption.textContent = "45일 커리큘럼 (하루 10쌍 · 20자)";
+    if (elSidebarCaption) elSidebarCaption.textContent = "";
   }
 
   function renderSearchResults(q) {
     const qLower = q.toLowerCase();
     const pairMatches = [];
-    ["middle", "high"].forEach((lvl) => {
-      DATASETS[lvl].days.forEach((d) => {
-        d.pairs.forEach((p) => {
+    const orgIdx = ORG_INDEXES[state.org];
+    const orgPrefix = `${state.org}:`;
+    let loadedCharsCount = 0;
+
+    Object.keys(DATASETS).forEach((key) => {
+      if (!key.startsWith(orgPrefix)) return;
+      const ds = DATASETS[key];
+      loadedCharsCount += ds.meta.totalUniqueChars;
+      ds.steps.forEach((st) => {
+        st.pairs.forEach((p) => {
           const hay = [
             p.word, p.reading, p.meaning,
             ...p.chars.flatMap((c) => [c.hanja, c.hun, c.eum, ...(c.altReadings || []), ...(c.examples || []).flatMap((e) => [e.w, e.r])]),
           ].join(" ").toLowerCase();
-          if (hay.includes(qLower)) pairMatches.push({ kind: "pair", pair: p, level: lvl, day: d.day });
+          if (hay.includes(qLower)) pairMatches.push({ kind: "pair", pair: p, level: key, step: st.step });
         });
       });
     });
@@ -1031,45 +1645,79 @@
     });
 
     const total = pairMatches.length + cjmMatches.length;
-    elStageKicker.textContent = "통합 검색 (중등·고등 1,800자 + 천자문 1,000자)";
+    elStageKicker.textContent = `${orgIdx ? orgIdx.orgName : ""} 검색 (열람한 급수 ${loadedCharsCount.toLocaleString()}자 + 천자문 1,000자)`;
     elStageTitle.textContent = `“${q}” 검색 결과 (${total}건)`;
-    elStageStats.textContent = `기초 한자 1,800자 ${pairMatches.length}쌍 · 천자문 ${cjmMatches.length}구절이 검색되었습니다.`;
-    elMarkDay.classList.add("hidden");
+    elStageStats.textContent = `한자 ${pairMatches.length}자 · 천자문 ${cjmMatches.length}구절이 검색되었습니다. (다른 급수는 드롭박스에서 열면 검색 범위에 추가됩니다.)`;
+    if (elMarkDay) elMarkDay.classList.add("hidden");
     elPagination.classList.add("hidden");
     elCjmAudioBar.classList.add("hidden");
 
     if (!total) {
-      elCardsContainer.innerHTML = `<div class="pair-card" style="padding:36px;text-align:center;color:var(--ink-muted)">일치하는 한자나 구절이 없습니다.</div>`;
+      elCardsContainer.innerHTML = `<div class="pair-card" style="padding:36px;text-align:center;color:var(--ink-muted)">일치하는 한자나 단어가 없습니다.</div>`;
       return;
     }
 
     const htmlParts = [];
-    pairMatches.slice(0, 25).forEach((m) => htmlParts.push(renderPairCardHtml(m.pair, m.level, m.day)));
+    pairMatches.slice(0, 25).forEach((m) => htmlParts.push(renderPairCardHtml(m.pair, m.level, m.step)));
     cjmMatches.slice(0, 15).forEach((m) => htmlParts.push(renderCheonjamunVerseHtml(m.verse)));
     elCardsContainer.innerHTML = htmlParts.join("");
   }
 
+  function syncStickyHeaderOffset() {
+    if (elAppHeader && elAppHeader.offsetHeight) {
+      document.documentElement.style.setProperty("--header-h", `${elAppHeader.offsetHeight}px`);
+    }
+  }
+  window.addEventListener("resize", syncStickyHeaderOffset);
+
   function renderMainStage() {
+    if (!state.org) return;
+    syncStickyHeaderOffset();
     state.activeAnim.forEach((cancel) => cancel());
     state.activeAnim.clear();
     state.tracingBoxes.clear();
     VoiceEngine.stopPlayback();
+    if ($("stage-banner")) $("stage-banner").classList.remove("is-sticky");
+    if (elStageBannerLeft) elStageBannerLeft.classList.remove("hidden");
 
     const q = state.searchQuery.trim();
     if (q) {
+      elStageActions.classList.remove("hidden");
       renderSearchResults(q);
       return;
     }
 
+    if (state.tab === "info") {
+      elCjmAudioBar.classList.add("hidden");
+      elStageActions.classList.add("hidden");
+      renderExamInfoTab();
+      return;
+    }
+
+    if (state.tab === "mock") {
+      elCjmAudioBar.classList.add("hidden");
+      elStageActions.classList.add("hidden");
+      renderMockExamTab();
+      return;
+    }
+
+    elStageActions.classList.remove("hidden");
+
     if (state.tab === "basics") {
+      if ($("btn-study-play-all")) $("btn-study-play-all").classList.add("hidden");
+      if ($("btn-study-stop")) $("btn-study-stop").classList.add("hidden");
       elCjmAudioBar.classList.add("hidden");
       renderBasicsTab();
       return;
     }
 
     if (state.tab === "cheonjamun") {
+      if ($("stage-banner")) $("stage-banner").classList.remove("is-sticky");
+      if ($("btn-study-play-all")) $("btn-study-play-all").classList.add("hidden");
+      if ($("btn-study-stop")) $("btn-study-stop").classList.add("hidden");
+      if (elStageBannerLeft) elStageBannerLeft.classList.add("hidden");
       elCjmAudioBar.classList.remove("hidden");
-      elMarkDay.classList.remove("hidden");
+      if (elMarkDay) elMarkDay.classList.remove("hidden");
       elPagination.classList.remove("hidden");
 
       const ds = DATASETS.cheonjamun;
@@ -1080,7 +1728,7 @@
       elStageKicker.textContent = `천자문 1,000자 · 제${String(unitObj.unit).padStart(2, "0")}강 (20자 암기)`;
       elStageTitle.textContent = unitObj.title;
       elStageStats.textContent = `제${unitObj.verses[0].verseIndex}구 ~ 제${unitObj.verses[4].verseIndex}구 · 20자를 한 번에 듣고 암기하세요.`;
-      elMarkDay.textContent = isDone ? "이 강 암기 완료 해제" : "이 강 암기 완료";
+      if (elMarkDay) elMarkDay.textContent = isDone ? "이 강 암기 완료 해제" : "이 강 암기 완료";
 
       elCardsContainer.innerHTML = unitObj.verses.map((v) => renderCheonjamunVerseHtml(v)).join("");
       elPaginationInfo.textContent = `제${String(state.cjmUnit).padStart(2, "0")}강 / ${ds.meta.totalUnits}강`;
@@ -1091,48 +1739,528 @@
       return;
     }
 
-    // Middle or High
     elCjmAudioBar.classList.add("hidden");
-    elMarkDay.classList.remove("hidden");
+    const levelKey = getActiveLevelKey();
+    const ds = DATASETS[levelKey];
+    if (!ds) {
+      if ($("stage-banner")) $("stage-banner").classList.remove("is-sticky");
+      if (elMarkDay) elMarkDay.classList.add("hidden");
+      elPagination.classList.add("hidden");
+      elStageKicker.textContent = "급수 데이터 불러오는 중";
+      elStageTitle.textContent = "잠시만 기다려 주세요...";
+      elStageStats.textContent = "";
+      elCardsContainer.innerHTML = `<div class="pair-card" style="padding:36px;text-align:center;color:var(--ink-muted)">해당 급수 한자를 불러오는 중입니다...</div>`;
+      return;
+    }
+
+    if (elMarkDay) elMarkDay.classList.remove("hidden");
     elPagination.classList.remove("hidden");
+    if ($("stage-banner")) $("stage-banner").classList.add("is-sticky");
+    if ($("btn-study-play-all")) $("btn-study-play-all").classList.remove("hidden");
+    if ($("btn-study-stop")) $("btn-study-stop").classList.remove("hidden");
+    if (elStageBannerLeft) elStageBannerLeft.classList.add("hidden");
+    if (state.step > ds.meta.totalSteps) state.step = 1;
+    const stepObj = ds.steps[state.step - 1];
+    const pastCnt = stepObj.pairs.filter((p) => (p.examCount || 0) > 0).length;
 
-    const ds = DATASETS[state.tab];
-    const dayObj = ds.days[state.day - 1];
-    const levelName = state.tab === "middle" ? "중등기초 900자" : "고등기초 900자";
-    const wordCnt = dayObj.pairs.filter((p) => p.pairType === "word").length;
-    const themeCnt = dayObj.pairs.length - wordCnt;
+    elStageKicker.textContent = `${ds.meta.orgName} · ${ds.meta.label} · Day ${stepObj.step} (하루 20자)`;
+    elStageTitle.textContent = stepObj.title;
+    elStageStats.textContent = `이번 Day: ${stepObj.pairs.length}자 (총 ${ds.meta.totalUniqueChars}자 중) · 기출 빈출 ${pastCnt}자`;
 
-    elStageKicker.textContent = `${levelName} · Day ${String(dayObj.day).padStart(2, "0")}`;
-    elStageTitle.textContent = dayObj.title;
-    elStageStats.textContent = `오늘의 학습: ${dayObj.pairs.length}쌍 (20자) · 한자어쌍 ${wordCnt}개${themeCnt ? ` · 연관쌍 ${themeCnt}개` : ""}`;
+    const allDone = stepObj.pairs.every((p) => state.completed.has(p.id));
+    if (elMarkDay) elMarkDay.textContent = allDone ? "이 Day 완료 해제" : "이 Day 모두 완료";
+    elCardsContainer.innerHTML = stepObj.pairs.map((p) => renderPairCardHtml(p, levelKey, stepObj.step)).join("");
+    elPaginationInfo.textContent = `Day ${state.step} / ${ds.meta.totalSteps}`;
+    elPrevDay.textContent = "← 이전 Day";
+    elNextDay.textContent = "다음 Day →";
+    elPrevDay.disabled = state.step <= 1;
+    elNextDay.disabled = state.step >= ds.meta.totalSteps;
+  }
 
-    const allDone = dayObj.pairs.every((p) => state.completed.has(p.id));
-    elMarkDay.textContent = allDone ? "이 단원 완료 해제" : "이 단원 모두 완료";
-    elCardsContainer.innerHTML = dayObj.pairs.map((p) => renderPairCardHtml(p, state.tab, dayObj.day)).join("");
-    elPaginationInfo.textContent = `Day ${String(state.day).padStart(2, "0")} / ${ds.meta.totalDays}`;
-    elPrevDay.textContent = "← 이전 단원";
-    elNextDay.textContent = "다음 단원 →";
-    elPrevDay.disabled = state.day <= 1;
-    elNextDay.disabled = state.day >= ds.meta.totalDays;
+  function syncGradeSelectOptions() {
+    if (!elGradeSelect || !state.org) return;
+    const idx = ORG_INDEXES[state.org];
+    if (!idx) return;
+    elGradeSelect.innerHTML = idx.grades
+      .map((g) => `<option value="${g.slug}">${escapeHtml(g.label)} (${g.totalChars}자 · ${g.totalSteps} Step)</option>`)
+      .join("");
+    const exists = idx.grades.some((g) => g.slug === state.gradeSlug);
+    if (!exists) state.gradeSlug = idx.grades.some((g) => g.slug === "6") ? "6" : idx.grades[0].slug;
+    elGradeSelect.value = state.gradeSlug;
+
+    const quizAllOpt = document.querySelector('#quiz-scope option[value="grade-all"]');
+    const dictAllOpt = document.querySelector('#dict-scope option[value="grade-all"]');
+    const activeGrade = idx.grades.find((g) => g.slug === state.gradeSlug);
+    const lblText = `${idx.orgName} ${activeGrade ? activeGrade.label : ""} 전체`;
+    if (quizAllOpt) quizAllOpt.textContent = lblText;
+    if (dictAllOpt) dictAllOpt.textContent = lblText;
   }
 
   function renderAll() {
-    elBody.className = `tab-${state.tab}`;
+    if (!state.user) {
+      if (elLoginScreen) elLoginScreen.classList.remove("hidden");
+      elOrgLanding.classList.add("hidden");
+      elAppHeader.classList.add("hidden");
+      elLayout.classList.add("hidden");
+      elBody.className = "login-view";
+      return;
+    }
+
+    if (elLoginScreen) elLoginScreen.classList.add("hidden");
+    if (elLandingUserId) {
+      const disp = state.user.nickname && state.user.nickname !== state.user.userId
+        ? `${state.user.nickname} (${state.user.userId})`
+        : state.user.userId;
+      elLandingUserId.textContent = `👤 ${disp}`;
+    }
+
+    if (!state.org) {
+      elOrgLanding.classList.remove("hidden");
+      elAppHeader.classList.add("hidden");
+      elLayout.classList.add("hidden");
+      elBody.className = "org-landing-view";
+      loadAndRenderSchedules();
+      return;
+    }
+
+    elOrgLanding.classList.add("hidden");
+    elAppHeader.classList.remove("hidden");
+    elLayout.classList.remove("hidden");
+    if (elOrgActivePill) {
+      elOrgActivePill.textContent =
+        state.org === "eomun"
+          ? "사단법인 한국어문회"
+          : state.org === "daehan"
+          ? "사단법인 대한검정회"
+          : "천자문 1,000자";
+    }
+    if (elHeaderLevelTabs) {
+      elHeaderLevelTabs.classList.toggle("hidden", state.org === "cheonjamun");
+    }
+    if (elTabMock) {
+      elTabMock.classList.toggle("hidden", state.org !== "eomun");
+    }
+    if (elOpenGradeMockBtn) {
+      const showCta = state.org === "eomun" && state.tab === "exam" && MOCK_SUPPORTED_EOMUN.has(state.gradeSlug);
+      elOpenGradeMockBtn.classList.toggle("hidden", !showCta);
+    }
+
+    elBody.className = `org-${state.org} tab-${state.tab}`;
     document.querySelectorAll(".level-tab").forEach((btn) => {
       const active = btn.dataset.tab === state.tab;
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", String(active));
     });
+    const isExamTab = state.tab === "exam";
+    if (elGradeSelectWrap) elGradeSelectWrap.classList.toggle("active", isExamTab);
+    if (isExamTab && elGradeSelect && elGradeSelect.value !== state.gradeSlug) {
+      elGradeSelect.value = state.gradeSlug;
+    }
     updateSidebarAndProgress();
     renderMainStage();
   }
 
-  // ---------------- HEADER & NAV EVENTS ----------------
+  // ---------------- EXAM SCHEDULE COUNTDOWN (시험정보 시트 연동) ----------------
+  function parseYmdLocal(ymd) {
+    const m = String(ymd || "").match(/(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function diffDaysFromToday(targetDate) {
+    if (!targetDate) return null;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((targetDate - today) / 86400000);
+  }
+
+  function getRegStatusText(regStr) {
+    const parts = String(regStr || "").split("~").map((s) => parseYmdLocal(s.trim()));
+    if (!parts[0]) return { text: "원서접수 일정 확인", openNow: false };
+    const startD = diffDaysFromToday(parts[0]);
+    const endD = parts[1] ? diffDaysFromToday(parts[1]) : startD;
+    if (startD > 0) return { text: `원서접수 D-${startD}`, openNow: false };
+    if (endD >= 0) return { text: `🔥 원서접수중 (D-${endD})`, openNow: true };
+    return { text: "원서접수 마감", openNow: false };
+  }
+
+  function renderOrgScheduleCard(containerId, orgKeyword) {
+    const box = $(containerId);
+    if (!box) return;
+    const allRows = (state.examSchedules || []).filter((r) => r.org.includes(orgKeyword));
+    if (!allRows.length) {
+      box.innerHTML = `<div style="font-size:0.82rem;color:var(--ink-muted);">등록된 시험 일정이 없습니다.</div>`;
+      return;
+    }
+
+    const enriched = allRows
+      .map((r) => ({ ...r, dday: diffDaysFromToday(parseYmdLocal(r.examDate)) }))
+      .sort((a, b) => a.examDate.localeCompare(b.examDate));
+
+    const nextExam = enriched.find((r) => r.dday !== null && r.dday >= 0) || enriched[enriched.length - 1];
+    const ddayText =
+      nextExam.dday > 0
+        ? `시험일 D-${nextExam.dday}`
+        : nextExam.dday === 0
+        ? "시험일 D-Day"
+        : "시험 종료";
+    const regSt = getRegStatusText(nextExam.reg);
+
+    box.innerHTML = `
+      <div class="dday-hero" style="margin-bottom:0;">
+        <div class="dday-top">
+          <span class="reg-status-pill ${regSt.openNow ? "open-now" : ""}">${escapeHtml(regSt.text)}</span>
+          <span class="dday-pill">${escapeHtml(ddayText)}</span>
+        </div>
+        <div class="dday-dates">
+          <div><strong>구분:</strong> ${escapeHtml(nextExam.kind)} · <strong>시험일:</strong> ${escapeHtml(nextExam.examDate)}</div>
+          <div><strong>원서접수:</strong> ${escapeHtml(nextExam.reg)}</div>
+          <div><strong>발표일:</strong> ${escapeHtml(nextExam.resultDate)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  let scheduleLoadingPromise = null;
+  async function loadAndRenderSchedules() {
+    if (state.examSchedules) {
+      renderOrgScheduleCard("schedule-eomun", "한국어문회");
+      renderOrgScheduleCard("schedule-daehan", "대한검정회");
+      return;
+    }
+    if (scheduleLoadingPromise) return scheduleLoadingPromise;
+
+    scheduleLoadingPromise = (async () => {
+      try {
+        const resp = await fetch("/api/exam-schedule");
+        const ctype = resp.headers.get("content-type") || "";
+        if (resp.ok && ctype.includes("application/json")) {
+          const data = await resp.json();
+          if (data && data.ok) state.examSchedules = data.rows || [];
+        } else {
+          const csvResp = await fetch(SHEET_SCHEDULE_CSV_URL);
+          const csvText = await csvResp.text();
+          const lines = csvText.replace(/^\uFEFF/, "").split(/\r?\n/).slice(1);
+          state.examSchedules = lines
+            .filter((l) => l.trim())
+            .map((l) => {
+              const cols = l.split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+              return { org: cols[0] || "", kind: cols[1] || "", reg: cols[2] || "", examDate: cols[3] || "", resultDate: cols[4] || "" };
+            })
+            .filter((r) => r.org && r.examDate);
+        }
+      } catch {
+        state.examSchedules = [];
+      }
+      renderOrgScheduleCard("schedule-eomun", "한국어문회");
+      renderOrgScheduleCard("schedule-daehan", "대한검정회");
+    })();
+    return scheduleLoadingPromise;
+  }
+
+  // ---------------- AUTH (로그인 + 회원가입 모달) ----------------
+  function validatePasswordPolicy(pw) {
+    if (!pw || pw.length < 8) {
+      return "비밀번호는 8자 이상이어야 합니다.";
+    }
+    if (/[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(pw) || !/^[\x21-\x7E]+$/.test(pw)) {
+      return "비밀번호는 한글 없이 영문, 숫자, 특수문자만 사용할 수 있습니다.";
+    }
+    if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+      return "비밀번호에는 영문 대문자, 소문자, 특수문자가 모두 포함되어야 합니다.";
+    }
+    return "";
+  }
+
+  function showAuthMsg(el, text, isOk = false) {
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove("hidden", "ok");
+    if (isOk) el.classList.add("ok");
+  }
+
+  function hideAuthMsg(el) {
+    if (el) el.classList.add("hidden");
+  }
+
+  function syncSavedLoginUi() {
+    const savedId = localStorage.getItem(SAVED_ID_KEY) || "";
+    if (elLoginId && savedId) elLoginId.value = savedId;
+    if (elLoginRemember) elLoginRemember.checked = Boolean(savedId);
+  }
+  syncSavedLoginUi();
+
+  function logoutUser() {
+    VoiceEngine.stopPlayback();
+    state.user = null;
+    state.org = null;
+    localStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
+    if (elLoginPw) elLoginPw.value = "";
+    syncSavedLoginUi();
+    hideAuthMsg(elLoginMsg);
+    renderAll();
+  }
+
+  if (elLoginForm) {
+    elLoginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      hideAuthMsg(elLoginMsg);
+      const uid = (elLoginId.value || "").trim();
+      const pw = (elLoginPw.value || "").trim();
+      if (!uid || !pw) {
+        showAuthMsg(elLoginMsg, "아이디와 비밀번호를 모두 입력해 주세요.");
+        return;
+      }
+      const pwErr = validatePasswordPolicy(pw);
+      if (pwErr) {
+        showAuthMsg(elLoginMsg, pwErr);
+        return;
+      }
+
+      elLoginSubmit.disabled = true;
+      elLoginSubmit.textContent = "확인 중...";
+
+      try {
+        let data = null;
+        try {
+          const resp = await fetch("/api/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: uid, pw }),
+          });
+          const ctype = resp.headers.get("content-type") || "";
+          if (ctype.includes("application/json")) {
+            data = await resp.json();
+          }
+        } catch {}
+
+        if (!data) {
+          const csvResp = await fetch(SHEET_CSV_URL);
+          const csvText = await csvResp.text();
+          const lines = csvText.replace(/^\uFEFF/, "").split(/\r?\n/).slice(1);
+          let matchedNick = uid;
+          const matchedLine = lines.find((line) => {
+            const cols = line.split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+            if ((cols[0] || "") === uid && (cols[1] || "") === pw) {
+              if (cols[4]) matchedNick = cols[4];
+              return true;
+            }
+            return false;
+          });
+          if (matchedLine) {
+            data = { ok: true, userId: uid, nickname: matchedNick };
+            fetch("data/sheet_config.json")
+              .then((r) => (r.ok ? r.json() : null))
+              .then((cfg) => {
+                if (cfg && cfg.appsScriptUrl) {
+                  fetch(cfg.appsScriptUrl, {
+                    method: "POST",
+                    mode: "no-cors",
+                    headers: { "Content-Type": "text/plain" },
+                    body: JSON.stringify({ action: "login", id: uid }),
+                  }).catch(() => {});
+                }
+              })
+              .catch(() => {});
+          } else {
+            data = { ok: false, error: "아이디 또는 비밀번호가 일치하지 않습니다." };
+          }
+        }
+
+        if (data && data.ok) {
+          state.user = { userId: data.userId || uid, nickname: data.nickname || uid };
+          const remember = elLoginRemember && elLoginRemember.checked;
+          if (remember) {
+            localStorage.setItem(SAVED_ID_KEY, uid);
+            localStorage.setItem(AUTH_KEY, JSON.stringify(state.user));
+            sessionStorage.removeItem(AUTH_KEY);
+          } else {
+            localStorage.removeItem(SAVED_ID_KEY);
+            localStorage.removeItem(AUTH_KEY);
+            sessionStorage.setItem(AUTH_KEY, JSON.stringify(state.user));
+          }
+          renderAll();
+        } else {
+          showAuthMsg(elLoginMsg, (data && data.error) || "로그인에 실패했습니다.");
+        }
+      } catch (err) {
+        showAuthMsg(elLoginMsg, "서버 연결 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
+      } finally {
+        elLoginSubmit.disabled = false;
+        elLoginSubmit.textContent = "로그인";
+      }
+    });
+  }
+
+  if ($("btn-open-signup")) {
+    $("btn-open-signup").addEventListener("click", () => {
+      hideAuthMsg(elSignupMsg);
+      if (elSignupForm) elSignupForm.reset();
+      elSignupOverlay.classList.remove("hidden");
+      if (elSignupId) elSignupId.focus();
+    });
+  }
+
+  if (elSignupForm) {
+    elSignupForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      hideAuthMsg(elSignupMsg);
+      const uid = (elSignupId.value || "").trim();
+      const nickname = (elSignupNickname.value || "").trim();
+      const pw = (elSignupPw.value || "").trim();
+      const pwc = (elSignupPwConfirm.value || "").trim();
+
+      if (!uid || !nickname || !pw || !pwc) {
+        showAuthMsg(elSignupMsg, "모든 항목을 입력해 주세요.");
+        return;
+      }
+      const pwErr = validatePasswordPolicy(pw);
+      if (pwErr) {
+        showAuthMsg(elSignupMsg, pwErr);
+        return;
+      }
+      if (pw !== pwc) {
+        showAuthMsg(elSignupMsg, "비밀번호와 비밀번호 확인이 일치하지 않습니다.");
+        return;
+      }
+
+      elSignupSubmit.disabled = true;
+      elSignupSubmit.textContent = "저장 중...";
+
+      try {
+        let data = null;
+        try {
+          const resp = await fetch("/api/register", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: uid, nickname, pw }),
+          });
+          const ctype = resp.headers.get("content-type") || "";
+          if (ctype.includes("application/json")) {
+            data = await resp.json();
+          }
+        } catch {}
+
+        if (!data) {
+          const csvResp = await fetch(SHEET_CSV_URL);
+          const csvText = await csvResp.text();
+          const lines = csvText.replace(/^\uFEFF/, "").split(/\r?\n/).slice(1);
+          const exists = lines.some((line) => (line.split(",")[0] || "").replace(/^"|"$/g, "").trim() === uid);
+          if (exists) {
+            data = { ok: false, error: "이미 사용 중인 아이디입니다." };
+          } else {
+            const cfgResp = await fetch("data/sheet_config.json");
+            const cfg = cfgResp.ok ? await cfgResp.json() : null;
+            if (!cfg || !cfg.appsScriptUrl) {
+              data = { ok: false, error: "Apps Script 연동 URL이 설정되지 않았습니다." };
+            } else {
+              await fetch(cfg.appsScriptUrl, {
+                method: "POST",
+                mode: "no-cors",
+                headers: { "Content-Type": "text/plain" },
+                body: JSON.stringify({ action: "register", id: uid, nickname, pw }),
+              });
+              data = { ok: true, userId: uid, nickname };
+            }
+          }
+        }
+        if (data && data.ok) {
+          elSignupOverlay.classList.add("hidden");
+          if (elLoginId) elLoginId.value = uid;
+          if (elLoginPw) elLoginPw.value = "";
+          showAuthMsg(elLoginMsg, "회원가입이 완료되었습니다. 로그인해 주세요.", true);
+        } else {
+          showAuthMsg(elSignupMsg, (data && data.error) || "회원가입 저장에 실패했습니다.");
+        }
+      } catch {
+        showAuthMsg(elSignupMsg, "서버 연결 중 오류가 발생했습니다.");
+      } finally {
+        elSignupSubmit.disabled = false;
+        elSignupSubmit.textContent = "저장 (가입하기)";
+      }
+    });
+  }
+
+  if ($("btn-landing-logout")) $("btn-landing-logout").addEventListener("click", logoutUser);
+  if ($("btn-header-logout")) $("btn-header-logout").addEventListener("click", logoutUser);
+
+  // ---------------- HEADER, ORG & NAV EVENTS ----------------
+  async function enterOrganization(orgKey) {
+    state.org = orgKey;
+    state.searchQuery = "";
+    elSearchInput.value = "";
+    elSearchClear.classList.add("hidden");
+
+    if (orgKey === "cheonjamun") {
+      state.tab = "cheonjamun";
+      document.querySelectorAll('#quiz-scope option[value="grade-all"], #dict-scope option[value="grade-all"]').forEach((opt) => {
+        opt.hidden = true;
+      });
+      renderAll();
+      return;
+    }
+
+    document.querySelectorAll('#quiz-scope option[value="grade-all"], #dict-scope option[value="grade-all"]').forEach((opt) => {
+      opt.hidden = false;
+    });
+
+    state.tab = "exam";
+    state.gradeSlug = "6";
+    state.step = 1;
+    syncGradeSelectOptions();
+    renderAll();
+    await ensureExamBundle(orgKey, state.gradeSlug);
+    if (state.org === orgKey && state.tab === "exam") {
+      renderAll();
+    }
+  }
+
+  async function selectGradeInOrg(slug) {
+    if (!state.org) return;
+    state.tab = "exam";
+    state.gradeSlug = slug;
+    state.step = 1;
+    state.searchQuery = "";
+    elSearchInput.value = "";
+    elSearchClear.classList.add("hidden");
+    syncGradeSelectOptions();
+    renderAll();
+    await ensureExamBundle(state.org, slug);
+    if (state.org && state.tab === "exam" && state.gradeSlug === slug) {
+      renderAll();
+    }
+  }
+
+  document.querySelectorAll("[data-pick-org]").forEach((card) => {
+    card.addEventListener("click", () => {
+      enterOrganization(card.dataset.pickOrg);
+    });
+  });
+
+  if (elSwitchOrgBtn) {
+    elSwitchOrgBtn.addEventListener("click", () => {
+      VoiceEngine.stopPlayback();
+      state.org = null;
+      state.searchQuery = "";
+      elSearchInput.value = "";
+      elSearchClear.classList.add("hidden");
+      renderAll();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
   document.querySelectorAll(".level-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       const nextTab = btn.dataset.tab;
       if (state.tab !== nextTab || state.searchQuery) {
         state.tab = nextTab;
+        if (nextTab === "mock") {
+          if (MOCK_SUPPORTED_EOMUN.has(state.gradeSlug)) state.mockGrade = state.gradeSlug;
+          if (!state.mockPaper || state.mockPaper.gradeSlug !== state.mockGrade) {
+            generateMockExamPaper(state.mockGrade, state.mockMode);
+          }
+        }
         state.searchQuery = "";
         elSearchInput.value = "";
         elSearchClear.classList.add("hidden");
@@ -1140,6 +2268,33 @@
       }
     });
   });
+
+  if (elOpenGradeMockBtn) {
+    elOpenGradeMockBtn.addEventListener("click", () => {
+      const targetSlug = MOCK_SUPPORTED_EOMUN.has(state.gradeSlug) ? state.gradeSlug : "8";
+      state.mockGrade = targetSlug;
+      state.tab = "mock";
+      state.searchQuery = "";
+      elSearchInput.value = "";
+      elSearchClear.classList.add("hidden");
+      generateMockExamPaper(targetSlug, state.mockMode);
+      renderAll();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  if (elGradeSelect) {
+    elGradeSelect.addEventListener("change", () => {
+      selectGradeInOrg(elGradeSelect.value);
+    });
+  }
+  if (elGradeSelectWrap) {
+    elGradeSelectWrap.addEventListener("click", (e) => {
+      if (state.tab !== "exam" && e.target !== elGradeSelect) {
+        selectGradeInOrg(elGradeSelect.value || "6");
+      }
+    });
+  }
 
   elSearchInput.addEventListener("input", () => {
     state.searchQuery = elSearchInput.value;
@@ -1161,10 +2316,11 @@
     state.searchQuery = "";
     elSearchInput.value = "";
     elSearchClear.classList.add("hidden");
-    if (btn.dataset.day) state.day = Number(btn.dataset.day);
+    if (btn.dataset.step) state.step = Number(btn.dataset.step);
     if (btn.dataset.unit) state.cjmUnit = Number(btn.dataset.unit);
     elDayList.classList.remove("open");
     elMobileDaysBtn.setAttribute("aria-expanded", "false");
+    elMobileDaysBtn.textContent = "커리큘럼 펼치기 ▾";
     renderAll();
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
@@ -1172,6 +2328,7 @@
   elMobileDaysBtn.addEventListener("click", () => {
     const open = elDayList.classList.toggle("open");
     elMobileDaysBtn.setAttribute("aria-expanded", String(open));
+    elMobileDaysBtn.textContent = open ? "커리큘럼 접기 ▴" : "커리큘럼 펼치기 ▾";
   });
 
   elPrevDay.addEventListener("click", () => {
@@ -1179,43 +2336,48 @@
       state.cjmUnit -= 1;
       renderAll();
       window.scrollTo({ top: 0, behavior: "smooth" });
-    } else if ((state.tab === "middle" || state.tab === "high") && state.day > 1) {
-      state.day -= 1;
+    } else if (state.tab === "exam" && state.step > 1) {
+      state.step -= 1;
       renderAll();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   });
 
   elNextDay.addEventListener("click", () => {
+    const ds = DATASETS[getActiveLevelKey()];
     if (state.tab === "cheonjamun" && state.cjmUnit < 50) {
       state.cjmUnit += 1;
       renderAll();
       window.scrollTo({ top: 0, behavior: "smooth" });
-    } else if ((state.tab === "middle" || state.tab === "high") && state.day < 45) {
-      state.day += 1;
+    } else if (state.tab === "exam" && ds && state.step < ds.meta.totalSteps) {
+      state.step += 1;
       renderAll();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   });
 
-  elMarkDay.addEventListener("click", () => {
-    if (state.tab === "cheonjamun") {
-      const key = `cjm-unit-${state.cjmUnit}`;
-      if (state.completed.has(key)) state.completed.delete(key);
-      else state.completed.add(key);
+  if (elMarkDay) {
+    elMarkDay.addEventListener("click", () => {
+      if (state.tab === "cheonjamun") {
+        const key = `cjm-unit-${state.cjmUnit}`;
+        if (state.completed.has(key)) state.completed.delete(key);
+        else state.completed.add(key);
+        saveCompleted();
+        renderAll();
+        return;
+      }
+      const ds = DATASETS[getActiveLevelKey()];
+      if (!ds) return;
+      const stepObj = ds.steps[state.step - 1];
+      const allDone = stepObj.pairs.every((p) => state.completed.has(p.id));
+      stepObj.pairs.forEach((p) => {
+        if (allDone) state.completed.delete(p.id);
+        else state.completed.add(p.id);
+      });
       saveCompleted();
       renderAll();
-      return;
-    }
-    const dayObj = DATASETS[state.tab].days[state.day - 1];
-    const allDone = dayObj.pairs.every((p) => state.completed.has(p.id));
-    dayObj.pairs.forEach((p) => {
-      if (allDone) state.completed.delete(p.id);
-      else state.completed.add(p.id);
     });
-    saveCompleted();
-    renderAll();
-  });
+  }
 
   elToggleNums.addEventListener("change", () => {
     state.showStrokeNums = elToggleNums.checked;
@@ -1234,6 +2396,12 @@
   // Cheonjamun audio bar controls
   $("btn-cjm-play-all").addEventListener("click", playCheonjamun20Sequence);
   $("btn-cjm-stop").addEventListener("click", () => VoiceEngine.stopPlayback());
+  if ($("btn-study-play-all")) {
+    $("btn-study-play-all").addEventListener("click", playStudyStepSequence);
+  }
+  if ($("btn-study-stop")) {
+    $("btn-study-stop").addEventListener("click", () => VoiceEngine.stopPlayback());
+  }
 
   document.querySelectorAll(".mask-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1249,6 +2417,13 @@
 
   // Delegated card stage events
   elCardsContainer.addEventListener("click", (e) => {
+    const infoSubBtn = e.target.closest(".info-subtab");
+    if (infoSubBtn) {
+      state.infoSub = infoSubBtn.dataset.infosub;
+      renderExamInfoTab();
+      return;
+    }
+
     const maskEl = e.target.closest("[data-mask-target].masked-blur");
     if (maskEl) {
       maskEl.classList.toggle("revealed");
@@ -1359,7 +2534,36 @@
     });
   });
 
-  // ---------------- VOICE SETTINGS MODAL (FREE WEB SPEECH API) ----------------
+  // ---------------- SETTINGS MODAL (THEME & FREE WEB SPEECH API) ----------------
+  const THEME_STORAGE_KEY = "hanja-cert-theme-v1";
+
+  function applyTheme(theme) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {}
+    const btnLight = $("btn-theme-light");
+    const btnDark = $("btn-theme-dark");
+    if (btnLight) btnLight.classList.toggle("active", next === "light");
+    if (btnDark) btnDark.classList.toggle("active", next === "dark");
+  }
+
+  applyTheme((() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) || "light";
+    } catch {
+      return "light";
+    }
+  })());
+
+  if ($("btn-theme-light")) {
+    $("btn-theme-light").addEventListener("click", () => applyTheme("light"));
+  }
+  if ($("btn-theme-dark")) {
+    $("btn-theme-dark").addEventListener("click", () => applyTheme("dark"));
+  }
+
   function syncVoiceControlsUi() {
     $("range-voice-rate").value = String(VoiceEngine.prefs.rate);
     $("val-voice-rate").textContent = `${Number(VoiceEngine.prefs.rate).toFixed(2)}x`;
@@ -1389,6 +2593,7 @@
   $("btn-reset-voice").addEventListener("click", () => {
     VoiceEngine.prefs = { rate: 0.95, pitch: 1.0 };
     VoiceEngine.savePrefs();
+    applyTheme("light");
     syncVoiceControlsUi();
     $("voice-test-msg").textContent = "기본값으로 복원되었습니다.";
   });
@@ -1414,30 +2619,33 @@
   }
 
   function getPoolByScope(scope) {
-    const activeLvl = state.tab === "cheonjamun" ? "cheonjamun" : state.tab === "high" ? "high" : "middle";
+    const activeLvl = state.tab === "cheonjamun" ? "cheonjamun" : getActiveLevelKey();
     if (scope === "day") {
       if (activeLvl === "cheonjamun") {
         const u = DATASETS.cheonjamun.units[state.cjmUnit - 1];
         return { kind: "cjm", verses: u.verses, chars: u.verses.flatMap((v) => v.chars.map((c) => ({ ...c, level: "cheonjamun", context: `${v.hanja4}(${v.reading4})` }))) };
       }
-      const d = DATASETS[activeLvl].days[state.day - 1];
+      const ds = DATASETS[activeLvl];
+      const st = ds.steps[state.step - 1];
       return {
         kind: "pairs",
         level: activeLvl,
-        pairs: d.pairs,
-        chars: d.pairs.flatMap((p) => p.chars.map((c) => ({ ...c, level: activeLvl, context: `${p.word}(${p.reading}) — ${p.meaning}` }))),
+        pairs: st.pairs,
+        chars: st.pairs.flatMap((p) => p.chars.map((c) => ({ ...c, level: activeLvl, context: `${ds.meta.orgName} ${ds.meta.label}` }))),
       };
     }
     if (scope === "cheonjamun") {
       const verses = DATASETS.cheonjamun.units.flatMap((u) => u.verses);
       return { kind: "cjm", verses, chars: verses.flatMap((v) => v.chars.map((c) => ({ ...c, level: "cheonjamun", context: `${v.hanja4}(${v.reading4})` }))) };
     }
-    const pairs = DATASETS[scope].days.flatMap((d) => d.pairs);
+    const lvlKey = getActiveLevelKey();
+    const ds = DATASETS[lvlKey];
+    const pairs = ds.steps.flatMap((st) => st.pairs);
     return {
       kind: "pairs",
-      level: scope,
+      level: lvlKey,
       pairs,
-      chars: pairs.flatMap((p) => p.chars.map((c) => ({ ...c, level: scope, context: `${p.word}(${p.reading}) — ${p.meaning}` }))),
+      chars: pairs.flatMap((p) => p.chars.map((c) => ({ ...c, level: lvlKey, context: `${ds.meta.orgName} ${ds.meta.label}` }))),
     };
   }
 
@@ -1491,7 +2699,7 @@
       });
     }
 
-    const allLevelPairs = DATASETS[pool.level].days.flatMap((d) => d.pairs);
+    const allLevelPairs = DATASETS[pool.level].steps.flatMap((st) => st.pairs);
     const allLevelChars = allLevelPairs.flatMap((p) => p.chars);
     const chosenPairs = shuffle(pool.pairs).slice(0, 10);
     return chosenPairs.map((pair) => {
@@ -1501,7 +2709,7 @@
         type = types[Math.floor(Math.random() * types.length)];
       }
       if (type === "char-to-huneum") {
-        const ch = pair.chars[Math.floor(Math.random() * 2)];
+        const ch = pair.chars[Math.floor(Math.random() * pair.chars.length)];
         const correct = `${ch.hun} ${ch.eum}`;
         const dists = [];
         for (const cand of shuffle(allLevelChars)) {
@@ -1515,10 +2723,10 @@
           kind: "개별 한자 → 훈·음",
           prompt: ch.hanja,
           isText: false,
-          sub: `부수 ${ch.radical} · ${ch.strokeCount}획`,
+          sub: `부수 ${ch.radical} · ${ch.strokeCount || "-"}획`,
           options: shuffle([correct, ...dists]),
           answer: correct,
-          explain: `${ch.hanja} (${ch.hun} ${ch.eum}) — 단어: ${pair.word}(${pair.reading})`,
+          explain: `${ch.hanja} (${ch.hun} ${ch.eum}) — 항목: ${pair.word}(${pair.reading})`,
         };
       }
       if (type === "meaning-to-pair") {
@@ -1532,10 +2740,10 @@
           }
         }
         return {
-          kind: "뜻 → 2자 한자",
+          kind: pair.chars.length === 1 ? "뜻 → 단독 한자" : "뜻 → 한자 단어",
           prompt: pair.meaning,
           isText: true,
-          sub: "알맞은 2자 한자 조합을 고르세요.",
+          sub: "알맞은 한자를 고르세요.",
           options: shuffle([correct, ...dists]),
           answer: correct,
           explain: `${pair.word} (${pair.reading})`,
@@ -1551,13 +2759,13 @@
         }
       }
       return {
-        kind: "2자 한자 → 음·뜻",
+        kind: pair.chars.length === 1 ? "한자 → 훈·음" : "한자 단어 → 음·뜻",
         prompt: pair.word,
         isText: false,
-        sub: `${pair.chars[0].hanja} + ${pair.chars[1].hanja}`,
+        sub: pair.chars.map((c) => c.hanja).join(" + "),
         options: shuffle([correct, ...dists]),
         answer: correct,
-        explain: `${pair.chars[0].hanja}(${pair.chars[0].hun} ${pair.chars[0].eum}) + ${pair.chars[1].hanja}(${pair.chars[1].hun} ${pair.chars[1].eum})`,
+        explain: pair.chars.map((c) => `${c.hanja}(${c.hun} ${c.eum})`).join(" + "),
       };
     });
   }
@@ -1619,7 +2827,7 @@
     renderChoiceQuestion();
   }
 
-  // Notebook Dictation Mode (무료 한국어 음성 듣고 공책에 쓰기)
+  // Notebook Dictation Mode (Google 한국어 음성 듣고 공책에 쓰기)
   function buildDictationItems(scope, promptType) {
     const pool = getPoolByScope(scope);
     if (promptType === "pair-word" && pool.kind === "pairs") {
@@ -1628,7 +2836,7 @@
         .map((p) => ({
           kind: "pair",
           speech: `${p.reading}. ${p.meaning}`,
-          hint: `음: ${p.reading} (${p.chars[0].hun} ${p.chars[0].eum} + ${p.chars[1].hun} ${p.chars[1].eum})`,
+          hint: `음: ${p.reading} (${p.chars.map((c) => `${c.hun} ${c.eum}`).join(" + ")})`,
           pair: p,
           level: pool.level,
         }));
@@ -1638,7 +2846,7 @@
       .map((ch) => ({
         kind: "char",
         speech: promptType === "hun-only" ? ch.hun : `${ch.hun} ${ch.eum}`,
-        hint: `음(소리): ${ch.eum} · 부수 ${ch.radical} (${ch.strokeCount}획)`,
+        hint: `음(소리): ${ch.eum} · 부수 ${ch.radical} (${ch.strokeCount || "-"}획)`,
         char: ch,
         level: ch.level,
       }));
@@ -1683,10 +2891,19 @@
     if (dictState.revealed) {
       if (item.kind === "pair") {
         const p = item.pair;
-        const b1 = nextUid("dbox");
-        const b2 = nextUid("dbox");
-        const sd1 = getStrokeData(p.chars[0].hanja, item.level);
-        const sd2 = getStrokeData(p.chars[1].hanja, item.level);
+        const boxesHtml = p.chars.map((c) => {
+          const bid = nextUid("dbox");
+          const sd = getStrokeData(c.hanja, item.level);
+          const hasSd = (sd.s || []).length > 0;
+          return `
+            <div class="tian-stage-wrap">
+              <div class="tian-box tian-sm" id="${bid}" data-char="${escapeHtml(c.hanja)}" data-level="${item.level}">
+                <div class="glyph-svg-holder">${renderMainGlyphSvg(c.hanja, sd)}</div>
+              </div>
+              <button class="ctrl-btn btn-play-dict" data-box="${bid}" ${hasSd ? "" : "disabled"}>▶ ${escapeHtml(c.hun)} ${escapeHtml(c.eum)}</button>
+            </div>
+          `;
+        }).join("");
         answerHtml = `
           <div class="dict-answer-card">
             <div class="pair-word-group">
@@ -1695,18 +2912,7 @@
             </div>
             <div>${escapeHtml(p.meaning)}</div>
             <div style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;">
-              <div class="tian-stage-wrap">
-                <div class="tian-box tian-sm" id="${b1}" data-char="${p.chars[0].hanja}" data-level="${item.level}">
-                  <div class="glyph-svg-holder">${renderMainGlyphSvg(p.chars[0].hanja, sd1)}</div>
-                </div>
-                <button class="ctrl-btn btn-play-dict" data-box="${b1}">▶ ${escapeHtml(p.chars[0].hun)} ${escapeHtml(p.chars[0].eum)}</button>
-              </div>
-              <div class="tian-stage-wrap">
-                <div class="tian-box tian-sm" id="${b2}" data-char="${p.chars[1].hanja}" data-level="${item.level}">
-                  <div class="glyph-svg-holder">${renderMainGlyphSvg(p.chars[1].hanja, sd2)}</div>
-                </div>
-                <button class="ctrl-btn btn-play-dict" data-box="${b2}">▶ ${escapeHtml(p.chars[1].hun)} ${escapeHtml(p.chars[1].eum)}</button>
-              </div>
+              ${boxesHtml}
             </div>
             <div class="dict-grade-btns">
               <button id="btn-dict-ok" class="btn btn-grade-ok">⭕ 맞았어요</button>
@@ -1718,26 +2924,29 @@
         const c = item.char;
         const boxId = nextUid("dbox");
         const sd = getStrokeData(c.hanja, item.level);
-        const fanHtml = sd.s
-          .map(
-            (_, k) =>
-              `<div class="fan-step" data-box="${boxId}" data-step="${k + 1}">` +
-                `<span class="fan-step-num">${k + 1}</span>` +
-                renderFanningStepSvg(sd, k + 1) +
-              `</div>`
-          )
-          .join("");
+        const hasSd = (sd.s || []).length > 0;
+        const fanHtml = hasSd
+          ? sd.s
+              .map(
+                (_, k) =>
+                  `<div class="fan-step" data-box="${boxId}" data-step="${k + 1}">` +
+                    `<span class="fan-step-num">${k + 1}</span>` +
+                    renderFanningStepSvg(sd, k + 1) +
+                  `</div>`
+              )
+              .join("")
+          : `<div class="fanning-empty-note">희귀 한자(${c.strokeCount || "-"}획)</div>`;
         answerHtml = `
           <div class="dict-answer-card">
             <div class="tian-stage-wrap">
               <div class="tian-box" id="${boxId}" data-char="${escapeHtml(c.hanja)}" data-level="${item.level}">
                 <div class="glyph-svg-holder">${renderMainGlyphSvg(c.hanja, sd)}</div>
               </div>
-              <button class="ctrl-btn btn-play-dict" data-box="${boxId}">▶ 획순 재생</button>
+              <button class="ctrl-btn btn-play-dict" data-box="${boxId}" ${hasSd ? "" : "disabled"}>▶ 획순 재생</button>
             </div>
             <div>
               <strong style="font-size:1.15rem;">${escapeHtml(c.hun)} <span style="color:var(--accent)">${escapeHtml(c.eum)}</span></strong>
-              <span style="margin-left:8px;color:var(--ink-muted);font-size:0.86rem;">부수 ${escapeHtml(c.radical)} · 총 ${sd.s.length}획</span>
+              <span style="margin-left:8px;color:var(--ink-muted);font-size:0.86rem;">부수 ${escapeHtml(c.radical)} · 총 ${(sd.s || []).length || c.strokeCount || "-"}획</span>
             </div>
             <div class="quiz-sub" style="margin:0;">${escapeHtml(c.context || "")}</div>
             <div class="fanning-strip" style="justify-content:center;">${fanHtml}</div>
@@ -1864,30 +3073,672 @@
 
   function openQuizModal(mode = "choice", scope = null) {
     elQuizOverlay.classList.remove("hidden");
-    const fallbackScope = scope || (state.tab === "basics" ? "middle" : "day");
+    const fallbackScope = scope || (state.tab === "basics" || state.tab === "info" ? "grade-all" : "day");
     setQuizMode(mode, fallbackScope);
   }
 
-  $("btn-open-quiz").addEventListener("click", () => openQuizModal("choice"));
+  if ($("btn-open-quiz")) {
+    $("btn-open-quiz").addEventListener("click", () => openQuizModal("choice"));
+  }
   document.querySelectorAll(".qmode-tab").forEach((btn) => {
     btn.addEventListener("click", () => setQuizMode(btn.dataset.qmode));
   });
   $("btn-start-quiz").addEventListener("click", startNewChoiceQuiz);
   $("btn-start-dictation").addEventListener("click", startNewDictation);
 
-  // ---------------- PRINT / PDF WORKBOOK ----------------
-  $("btn-open-print").addEventListener("click", () => {
-    const isCjm = state.tab === "cheonjamun";
-    const lvlKey = isCjm ? "cheonjamun" : state.tab === "high" ? "high" : "middle";
-    const maxUnits = isCjm ? 50 : 45;
-    const curIdx = isCjm ? state.cjmUnit : state.day;
+  // ---------------- MOCK EXAM GENERATOR (한국어문회 8급 ~ 6급) ----------------
+  const MINI_MOCK_COUNTS = {
+    "8":   { reading: 9, huneum: 9, stroke: 2 },
+    "7ii": { reading: 7, huneum: 7, antonym: 2, completion: 1, meaning: 1, stroke: 2 },
+    "7":   { reading: 7, huneum: 7, antonym: 2, completion: 1, meaning: 1, stroke: 2 },
+    "6ii": { reading: 6, huneum: 5, antonym: 1, completion: 1, meaning: 1, writing: 4, stroke: 2 },
+    "6":   { reading: 5, huneum: 4, antonym: 1, synonym: 1, homonym: 1, completion: 1, meaning: 1, writing: 4, stroke: 2 },
+  };
+  const KOREAN_ORDINALS = [
+    "첫 번째", "두 번째", "세 번째", "네 번째", "다섯 번째", "여섯 번째",
+    "일곱 번째", "여덟 번째", "아홉 번째", "열 번째", "열한 번째", "열두 번째",
+  ];
+  const CIRCLED_NUMS = ["①", "②", "③", "④"];
 
-    $("print-level-name").textContent = isCjm ? "천자문 1,000자 (50강)" : lvlKey === "high" ? "고등기초 900자" : "중등기초 900자";
-    $("print-cur-day").textContent = isCjm ? `제${String(curIdx).padStart(2, "0")}강 (20자)` : `Day ${String(curIdx).padStart(2, "0")} (10쌍)`;
+  function normalizeMockAnswer(s) {
+    return String(s || "").normalize("NFKC").replace(/\s+/g, "").trim();
+  }
+
+  function formatSentenceHanjaMark(sentence, word) {
+    const safe = escapeHtml(sentence);
+    if (!word) return safe;
+    const escWord = escapeHtml(word);
+    return safe.replace(escWord, `<span class="mock-hanja-mark">${escWord}</span>`);
+  }
+
+  function formatSentenceKoTarget(sentence) {
+    const safe = escapeHtml(sentence);
+    return safe.replace(/【([^】]+)】/g, (_, inner) => `<span class="mock-target-ko">${inner}</span>`);
+  }
+
+  function generateMockExamPaper(gradeSlug = state.mockGrade, mode = state.mockMode) {
+    const bank = window.MOCK_BANK_EOMUN;
+    if (!bank) return null;
+    const slug = MOCK_SUPPORTED_EOMUN.has(gradeSlug) ? gradeSlug : "8";
+    const bp = bank.blueprints[slug];
+    const pool = bank.pools[slug];
+    const charsMap = bank.chars;
+    const gradeCharList = pool.huneum;
+
+    state.mockGenCount += 1;
+    const isMini = mode === "mini";
+    const targetCounts = isMini ? MINI_MOCK_COUNTS[slug] : null;
+
+    let qNum = 1;
+    const sections = [];
+
+    bp.sections.forEach((secSpec) => {
+      const wantCount = isMini ? (targetCounts[secSpec.key] || 0) : secSpec.count;
+      if (wantCount <= 0) return;
+
+      const startNum = qNum;
+      const items = [];
+      const key = secSpec.key;
+
+      if (key === "reading") {
+        const picked = shuffle(pool.reading).slice(0, wantCount);
+        picked.forEach((it) => {
+          items.push({
+            num: qNum++,
+            key,
+            mode: "text",
+            word: it.word,
+            sentence: it.sentence,
+            src: it.src,
+            answerDisplay: it.reading,
+            accepted: [normalizeMockAnswer(it.reading)],
+            placeholder: "독음 입력 (예: " + it.reading[0] + "○)",
+            explain: it.word.split("").map((c) => {
+              const ci = charsMap[c];
+              return ci ? `${c}(${ci.hun} ${ci.eum})` : c;
+            }).join(" + "),
+          });
+        });
+      } else if (key === "huneum") {
+        const picked = shuffle(pool.huneum).slice(0, wantCount);
+        picked.forEach((ch) => {
+          const ci = charsMap[ch];
+          const hunParts = new Set([
+            ...ci.hun.split("/").map((h) => h.trim()).filter(Boolean),
+            ...(ci.altHuns || []),
+          ]);
+          const accepted = [];
+          hunParts.forEach((h) => {
+            accepted.push(normalizeMockAnswer(`${h}${ci.eum}`));
+            accepted.push(normalizeMockAnswer(`${h} ${ci.eum}`));
+          });
+          items.push({
+            num: qNum++,
+            key,
+            mode: "text",
+            hanja: ch,
+            answerDisplay: `${ci.hun} ${ci.eum}`,
+            accepted,
+            placeholder: "훈·음 입력 (예: 하늘 천)",
+            explain: `${ch}: ${ci.hun} ${ci.eum} (${ci.gradeLabel} 배정)`,
+          });
+        });
+      } else if (key === "antonym" || key === "synonym") {
+        const pairPool = pool[key];
+        const picked = shuffle(pairPool).slice(0, wantCount);
+        const relWord = key === "antonym" ? "반대(상대)되는 한자" : "뜻이 같거나 비슷한 한자";
+        picked.forEach((pair) => {
+          const flip = Math.random() < 0.5;
+          const promptChar = flip ? pair[0] : pair[1];
+          const ansChar = flip ? pair[1] : pair[0];
+          const distractors = [];
+          for (const cand of shuffle(gradeCharList)) {
+            if (cand !== promptChar && cand !== ansChar && charsMap[cand].eum !== charsMap[ansChar].eum) {
+              distractors.push(cand);
+              if (distractors.length === 3) break;
+            }
+          }
+          const options = shuffle([ansChar, ...distractors]);
+          const ansIdx = options.indexOf(ansChar);
+          items.push({
+            num: qNum++,
+            key,
+            mode: "choice",
+            promptChar,
+            relLabel: relWord,
+            options: options.map((c) => ({ code: c, label: c })),
+            answerIdx: ansIdx,
+            answerDisplay: `${CIRCLED_NUMS[ansIdx]} ${ansChar} (${charsMap[ansChar].hun} ${charsMap[ansChar].eum})`,
+            explain: `${promptChar}(${charsMap[promptChar].hun} ${charsMap[promptChar].eum}) ↔ ${ansChar}(${charsMap[ansChar].hun} ${charsMap[ansChar].eum})`,
+          });
+        });
+      } else if (key === "homonym") {
+        const picked = shuffle(pool.homonym).slice(0, wantCount);
+        picked.forEach((pair) => {
+          const flip = Math.random() < 0.5;
+          const promptChar = flip ? pair[0] : pair[1];
+          const ansChar = flip ? pair[1] : pair[0];
+          const targetEum = charsMap[promptChar].eum;
+          const distractors = [];
+          for (const cand of shuffle(gradeCharList)) {
+            if (cand !== promptChar && cand !== ansChar && charsMap[cand].eum !== targetEum) {
+              distractors.push(cand);
+              if (distractors.length === 3) break;
+            }
+          }
+          const options = shuffle([ansChar, ...distractors]);
+          const ansIdx = options.indexOf(ansChar);
+          items.push({
+            num: qNum++,
+            key,
+            mode: "choice",
+            promptChar,
+            relLabel: "소리(音)는 같고 뜻(訓)이 다른 한자",
+            options: options.map((c) => ({ code: c, label: c })),
+            answerIdx: ansIdx,
+            answerDisplay: `${CIRCLED_NUMS[ansIdx]} ${ansChar} (${charsMap[ansChar].hun} ${charsMap[ansChar].eum})`,
+            explain: `${promptChar}(${charsMap[promptChar].hun} ${charsMap[promptChar].eum}) = 동음 ${ansChar}(${charsMap[ansChar].hun} ${charsMap[ansChar].eum})`,
+          });
+        });
+      } else if (key === "completion") {
+        const picked = shuffle(pool.completion).slice(0, wantCount);
+        picked.forEach((it) => {
+          const distractors = [];
+          for (const cand of shuffle(gradeCharList)) {
+            if (cand !== it.answerChar && !it.fullWord.includes(cand)) {
+              distractors.push(cand);
+              if (distractors.length === 3) break;
+            }
+          }
+          const options = shuffle([it.answerChar, ...distractors]);
+          const ansIdx = options.indexOf(it.answerChar);
+          items.push({
+            num: qNum++,
+            key,
+            mode: "choice",
+            masked: it.masked,
+            desc: it.desc,
+            options: options.map((c) => ({ code: c, label: c })),
+            answerIdx: ansIdx,
+            answerDisplay: `${CIRCLED_NUMS[ansIdx]} ${it.answerChar} (${it.fullWord}: ${it.reading})`,
+            explain: `${it.fullWord}(${it.reading}): ${it.desc}`,
+          });
+        });
+      } else if (key === "meaning") {
+        const picked = shuffle(pool.meaning).slice(0, wantCount);
+        picked.forEach((it) => {
+          const distractors = [];
+          for (const cand of shuffle(pool.meaning)) {
+            if (cand.word !== it.word && !distractors.some((d) => d.word === cand.word)) {
+              distractors.push(cand);
+              if (distractors.length === 3) break;
+            }
+          }
+          const options = shuffle([it.word, ...distractors.map((d) => d.word)]);
+          const ansIdx = options.indexOf(it.word);
+          items.push({
+            num: qNum++,
+            key,
+            mode: "choice",
+            meaning: it.meaning,
+            options: options.map((w) => ({ code: w, label: w })),
+            answerIdx: ansIdx,
+            answerDisplay: `${CIRCLED_NUMS[ansIdx]} ${it.word} (${it.reading})`,
+            explain: `${it.word}(${it.reading}): ${it.meaning}`,
+          });
+        });
+      } else if (key === "writing") {
+        const picked = shuffle(pool.writing).slice(0, wantCount);
+        picked.forEach((it) => {
+          items.push({
+            num: qNum++,
+            key,
+            mode: "writing",
+            word: it.word,
+            reading: it.reading,
+            targetKo: it.targetKo,
+            sentence: it.sentence,
+            src: it.src,
+            answerDisplay: `${it.word} (${it.reading})`,
+            explain: it.word.split("").map((c) => {
+              const ci = charsMap[c];
+              return ci ? `${c}(${ci.hun} ${ci.eum})` : c;
+            }).join(" + "),
+          });
+        });
+      } else if (key === "stroke") {
+        const strokeCandidates = gradeCharList.filter((c) => charsMap[c] && charsMap[c].s && charsMap[c].s.length >= 3);
+        const picked = shuffle(strokeCandidates).slice(0, wantCount);
+        picked.forEach((ch) => {
+          const ci = charsMap[ch];
+          const maxOrd = Math.min(ci.s.length, KOREAN_ORDINALS.length);
+          const targetIdx = Math.floor(Math.random() * maxOrd);
+          const otherIdxs = shuffle([...Array(maxOrd).keys()].filter((i) => i !== targetIdx)).slice(0, 3);
+          const optIndices = [targetIdx, ...otherIdxs].sort((a, b) => a - b);
+          const ansPos = optIndices.indexOf(targetIdx);
+          items.push({
+            num: qNum++,
+            key,
+            mode: "stroke",
+            hanja: ch,
+            strokeData: { s: ci.s, m: ci.m },
+            targetIdx,
+            options: optIndices.map((idx) => ({ code: String(idx), label: KOREAN_ORDINALS[idx] })),
+            answerIdx: ansPos,
+            answerDisplay: `${CIRCLED_NUMS[ansPos]} ${KOREAN_ORDINALS[targetIdx]} (${targetIdx + 1}획)`,
+            explain: `${ch}(${ci.hun} ${ci.eum}) 총 ${ci.s.length}획 중 ${KOREAN_ORDINALS[targetIdx]} 획`,
+          });
+        });
+      }
+
+      if (items.length) {
+        sections.push({
+          key,
+          title: secSpec.title,
+          mode: secSpec.mode,
+          startNum,
+          endNum: qNum - 1,
+          items,
+        });
+      }
+    });
+
+    const total = qNum - 1;
+    const passScore = isMini ? Math.ceil(total * 0.7) : bp.passScore;
+
+    state.mockPaper = {
+      gradeSlug: slug,
+      label: bp.label,
+      mode: isMini ? "mini" : "full",
+      total,
+      passScore,
+      timeMinutes: isMini ? 15 : bp.timeMinutes,
+      genNum: state.mockGenCount,
+      sections,
+      answers: {},
+      selfGrades: {},
+      graded: false,
+      result: null,
+    };
+    return state.mockPaper;
+  }
+
+  function gradeMockExamPaper() {
+    const paper = state.mockPaper;
+    if (!paper) return;
+    let totalCorrect = 0;
+    const bySection = [];
+
+    paper.sections.forEach((sec) => {
+      let secCorrect = 0;
+      sec.items.forEach((it) => {
+        let ok = false;
+        if (it.mode === "text") {
+          const val = normalizeMockAnswer(paper.answers[it.num]);
+          ok = Boolean(val) && it.accepted.includes(val);
+        } else if (it.mode === "writing") {
+          const typed = normalizeMockAnswer(paper.answers[it.num]);
+          if (typed) {
+            ok = typed === normalizeMockAnswer(it.word);
+          } else {
+            ok = paper.selfGrades[it.num] === "ok";
+          }
+        } else {
+          const sel = paper.answers[it.num];
+          ok = sel !== undefined && Number(sel) === it.answerIdx;
+        }
+        it.isCorrect = ok;
+        if (ok) {
+          secCorrect += 1;
+          totalCorrect += 1;
+        }
+      });
+      bySection.push({ title: sec.title.split(" ")[0], correct: secCorrect, total: sec.items.length });
+    });
+
+    const pct = paper.total ? Math.round((totalCorrect / paper.total) * 100) : 0;
+    paper.graded = true;
+    paper.result = {
+      score: totalCorrect,
+      total: paper.total,
+      pct,
+      passed: totalCorrect >= paper.passScore,
+      bySection,
+    };
+  }
+
+  function buildMockPrintSheet() {
+    const paper = state.mockPaper;
+    if (!paper) return;
+    const bank = window.MOCK_BANK_EOMUN;
+
+    const secBlocks = paper.sections.map((sec) => {
+      const qHtml = sec.items.map((it) => {
+        if (it.key === "reading") {
+          return `<div class="print-exam-q"><strong>[${it.num}]</strong> ${formatSentenceHanjaMark(it.sentence, it.word)} ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; )</div>`;
+        }
+        if (it.key === "huneum") {
+          return `<div class="print-exam-q"><strong>[${it.num}]</strong> <span style="font-family:var(--font-serif);font-size:13pt;font-weight:900;">${escapeHtml(it.hanja)}</span> → ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; )</div>`;
+        }
+        if (it.key === "writing") {
+          return `<div class="print-exam-q"><strong>[${it.num}]</strong> ${formatSentenceKoTarget(it.sentence)} → ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; )</div>`;
+        }
+        if (it.key === "stroke") {
+          const svg = renderMainGlyphSvg(it.hanja, it.strokeData, { showNums: false, onlyHighlightIdx: it.targetIdx });
+          const optsStr = it.options.map((o, i) => `${CIRCLED_NUMS[i]} ${escapeHtml(o.label)}`).join(" &nbsp;");
+          return `
+            <div class="print-exam-q">
+              <strong>[${it.num}]</strong> 붉은색 표시 획은?
+              <div style="display:flex;align-items:center;gap:8px;margin-top:3px;">
+                <div style="width:42px;height:42px;border:1px solid #888;">${svg}</div>
+                <div style="font-size:8.5pt;">${optsStr}</div>
+              </div>
+            </div>
+          `;
+        }
+        if (it.key === "completion") {
+          const optsStr = it.options.map((o, i) => `${CIRCLED_NUMS[i]} ${escapeHtml(o.label)}`).join(" &nbsp; ");
+          return `<div class="print-exam-q"><strong>[${it.num}]</strong> <span style="font-family:var(--font-serif);font-size:11pt;font-weight:900;">${escapeHtml(it.masked)}</span> (${escapeHtml(it.desc)})<br/>${optsStr}</div>`;
+        }
+        if (it.key === "meaning") {
+          const optsStr = it.options.map((o, i) => `${CIRCLED_NUMS[i]} ${escapeHtml(o.label)}`).join(" &nbsp; ");
+          return `<div class="print-exam-q"><strong>[${it.num}]</strong> ${escapeHtml(it.meaning)}<br/>${optsStr}</div>`;
+        }
+        const optsStr = it.options.map((o, i) => `${CIRCLED_NUMS[i]} ${escapeHtml(o.label)}`).join(" &nbsp; ");
+        return `<div class="print-exam-q"><strong>[${it.num}]</strong> <span style="font-family:var(--font-serif);font-size:11pt;font-weight:900;">${escapeHtml(it.promptChar)}</span> (${escapeHtml(it.relLabel)})<br/>${optsStr}</div>`;
+      }).join("");
+
+      return `
+        <div>
+          <div class="print-exam-sec-title">[問 ${sec.startNum}-${sec.endNum}] ${escapeHtml(sec.title)} (${sec.items.length}문항)</div>
+          <div class="print-exam-qgrid">${qHtml}</div>
+        </div>
+      `;
+    }).join("");
+
+    const ansCells = paper.sections.flatMap((s) => s.items).map((it) => `
+      <div class="print-exam-ans-cell"><strong>${it.num}.</strong> ${escapeHtml(it.answerDisplay)}</div>
+    `).join("");
+
+    elPrintSheet.innerHTML = `
+      <section>
+        <div class="print-exam-header">
+          <div class="print-exam-title-row">
+            <h1>한자능력검정 대비 모의시험 · ${escapeHtml(paper.label)}</h1>
+            <span style="font-size:9.5pt;font-weight:700;">${paper.total}문항 / ${paper.timeMinutes}분</span>
+          </div>
+          <div class="print-exam-meta-row">
+            <span>성명: _______________</span>
+            <span>수험번호: □□□-□□-□□□□</span>
+            <span>합격기준: ${paper.passScore}문항 이상 (70%)</span>
+          </div>
+        </div>
+        ${secBlocks}
+      </section>
+      <section class="print-exam-ans-page">
+        <div class="print-exam-header">
+          <div class="print-exam-title-row">
+            <h1>모의시험 정답표 · ${escapeHtml(paper.label)}</h1>
+            <span style="font-size:9.5pt;">총 ${paper.total}문항 · 합격 ${paper.passScore}문항+</span>
+          </div>
+        </div>
+        <div class="print-exam-ans-grid">${ansCells}</div>
+      </section>
+    `;
+  }
+
+  function renderMockExamTab() {
+    const bank = window.MOCK_BANK_EOMUN;
+    if (!bank) {
+      elStageKicker.textContent = "기출 모의시험";
+      elStageTitle.textContent = "모의시험 문제 은행을 불러오지 못했습니다.";
+      elStageStats.textContent = "";
+      elCardsContainer.innerHTML = "";
+      return;
+    }
+
+    if (!state.mockPaper || state.mockPaper.gradeSlug !== state.mockGrade) {
+      generateMockExamPaper(state.mockGrade, state.mockMode);
+    }
+    const paper = state.mockPaper;
+
+    elStageKicker.textContent = `한자능력검정 대비 모의시험 · ${paper.label}`;
+    elStageTitle.textContent = `${paper.label} 모의시험 (${paper.total}문항 · 합격 ${paper.passScore}점)`;
+    elStageStats.textContent = "출제 비율에 맞춰 문제를 무작위로 출제합니다. ‘새 시험지 생성하기’를 누를 때마다 새로운 문제 조합이 출제됩니다.";
+    if (elMarkDay) elMarkDay.classList.add("hidden");
+    elPagination.classList.add("hidden");
+
+    const gradeOptsHtml = bank.grades
+      .map((g) => `<option value="${g.slug}" ${g.slug === state.mockGrade ? "selected" : ""}>${escapeHtml(g.label)} (${bank.blueprints[g.slug].total}문항)</option>`)
+      .join("");
+
+    const toolbarHtml = `
+      <div class="mock-toolbar">
+        <div class="mock-toolbar-grid2">
+          <label class="mock-select-label">
+            <span>응시 급수</span>
+            <select id="mock-grade-select">${gradeOptsHtml}</select>
+          </label>
+          <label class="mock-select-label">
+            <span>출제 분량</span>
+            <select id="mock-mode-select">
+              <option value="full" ${state.mockMode === "full" ? "selected" : ""}>실전 전체 (${bank.blueprints[state.mockGrade].total}문항)</option>
+              <option value="mini" ${state.mockMode === "mini" ? "selected" : ""}>빠른 모의고사 (20문항)</option>
+            </select>
+          </label>
+        </div>
+        <div class="mock-attempt-pill">🎯 합격 기준: ${paper.passScore}/${paper.total}문항 (70% 이상)</div>
+        <div class="mock-toolbar-grid2">
+          <button id="btn-mock-grade" class="btn btn-primary">✅ 채점하기</button>
+          <button id="btn-mock-print" class="btn btn-secondary">🖨️ 시험지·정답표 인쇄</button>
+        </div>
+        <button id="btn-mock-generate" class="btn btn-secondary mock-generate-full">🔄 새 시험지 생성하기</button>
+      </div>
+    `;
+
+    let scoreHtml = "";
+    if (paper.graded && paper.result) {
+      const r = paper.result;
+      const breakPills = r.bySection
+        .map((s) => `<span class="mock-break-pill">${escapeHtml(s.title)}: ${s.correct}/${s.total}</span>`)
+        .join("");
+      scoreHtml = `
+        <div class="mock-score-banner ${r.passed ? "passed" : "failed"}">
+          <div class="mock-score-top">
+            <div class="mock-score-main">채점 결과: ${r.score} / ${r.total}문항 (${r.pct}%)</div>
+            <span class="mock-verdict-badge ${r.passed ? "pass" : "fail"}">${r.passed ? "🎉 합격 기준 달성 (70%+)" : "📘 불합격 (오답 복습 후 재도전!)"}</span>
+          </div>
+          <div class="mock-breakdown">${breakPills}</div>
+        </div>
+      `;
+    }
+
+    const sectionsHtml = paper.sections.map((sec) => {
+      const itemsHtml = sec.items.map((it) => {
+        const gradedCls = paper.graded ? (it.isCorrect ? "is-correct" : "is-wrong") : "";
+        let innerHtml = "";
+
+        if (it.mode === "text") {
+          const val = escapeHtml(paper.answers[it.num] || "");
+          if (it.key === "reading") {
+            innerHtml = `
+              <div class="mock-q-prompt">${formatSentenceHanjaMark(it.sentence, it.word)}</div>
+              <input type="text" class="mock-text-input" data-mock-qid="${it.num}" value="${val}" placeholder="${escapeHtml(it.placeholder)}" ${paper.graded ? "disabled" : ""} />
+            `;
+          } else {
+            innerHtml = `
+              <div class="mock-big-hanja">${escapeHtml(it.hanja)}</div>
+              <input type="text" class="mock-text-input" data-mock-qid="${it.num}" value="${val}" placeholder="${escapeHtml(it.placeholder)}" ${paper.graded ? "disabled" : ""} />
+            `;
+          }
+        } else if (it.mode === "writing") {
+          const val = escapeHtml(paper.answers[it.num] || "");
+          const sg = paper.selfGrades[it.num] || "";
+          const c0 = bank.chars[it.word[0]];
+          const c1 = bank.chars[it.word[1]];
+          const writeSvgHtml = paper.graded || it.showAnswer
+            ? `<div style="display:flex;gap:8px;margin-top:6px;">
+                <div class="mock-stroke-tian">${renderMainGlyphSvg(it.word[0], { s: c0 ? c0.s : [], m: c0 ? c0.m : [] }, { showNums: true })}</div>
+                <div class="mock-stroke-tian">${renderMainGlyphSvg(it.word[1], { s: c1 ? c1.s : [], m: c1 ? c1.m : [] }, { showNums: true })}</div>
+              </div>`
+            : "";
+          innerHtml = `
+            <div class="mock-q-prompt">${formatSentenceKoTarget(it.sentence)}</div>
+            <input type="text" class="mock-text-input" data-mock-qid="${it.num}" value="${val}" placeholder="한자 직접 입력 또는 공책 쓰기 후 아래 자가채점" ${paper.graded ? "disabled" : ""} />
+            <div class="mock-write-controls">
+              <button type="button" class="mock-self-btn ok ${sg === "ok" ? "active" : ""}" data-self-q="${it.num}" data-self-val="ok">⭕ 공책에 맞게 씀</button>
+              <button type="button" class="mock-self-btn no ${sg === "no" ? "active" : ""}" data-self-q="${it.num}" data-self-val="no">❌ 틀림</button>
+              <button type="button" class="mock-self-btn" data-toggle-write-ans="${it.num}">${it.showAnswer ? "정답 숨기기" : "👀 정답 한자 보기"}</button>
+            </div>
+            ${writeSvgHtml}
+          `;
+        } else if (it.mode === "stroke") {
+          const svg = renderMainGlyphSvg(it.hanja, it.strokeData, { showNums: false, onlyHighlightIdx: it.targetIdx });
+          const optsHtml = it.options.map((opt, oi) => {
+            const sel = paper.answers[it.num] !== undefined && Number(paper.answers[it.num]) === oi;
+            let cls = sel ? "selected" : "";
+            if (paper.graded) {
+              if (oi === it.answerIdx) cls = "correct-ans";
+              else if (sel) cls = "wrong-ans";
+            }
+            return `<button type="button" class="mock-choice-btn ${cls}" data-choice-q="${it.num}" data-choice-idx="${oi}" ${paper.graded ? "disabled" : ""}>${CIRCLED_NUMS[oi]} ${escapeHtml(opt.label)}</button>`;
+          }).join("");
+          innerHtml = `
+            <div class="mock-stroke-wrap">
+              <div class="mock-stroke-tian">${svg}</div>
+              <div class="mock-q-prompt">짙게(붉은색) 표시한 획은 몇 번째 쓰는 획입니까?</div>
+            </div>
+            <div class="mock-choices-row">${optsHtml}</div>
+          `;
+        } else {
+          let promptHtml = "";
+          if (it.key === "completion") {
+            promptHtml = `<div class="mock-q-prompt"><span class="mock-big-hanja" style="font-size:1.45rem;">${escapeHtml(it.masked)}</span> — ${escapeHtml(it.desc)}</div>`;
+          } else if (it.key === "meaning") {
+            promptHtml = `<div class="mock-q-prompt">${escapeHtml(it.meaning)}</div>`;
+          } else {
+            promptHtml = `<div class="mock-q-prompt"><span class="mock-big-hanja" style="font-size:1.55rem;">${escapeHtml(it.promptChar)}</span> : ${escapeHtml(it.relLabel)}</div>`;
+          }
+          const optsHtml = it.options.map((opt, oi) => {
+            const sel = paper.answers[it.num] !== undefined && Number(paper.answers[it.num]) === oi;
+            let cls = sel ? "selected" : "";
+            if (paper.graded) {
+              if (oi === it.answerIdx) cls = "correct-ans";
+              else if (sel) cls = "wrong-ans";
+            }
+            return `<button type="button" class="mock-choice-btn ${cls}" data-choice-q="${it.num}" data-choice-idx="${oi}" ${paper.graded ? "disabled" : ""}>${CIRCLED_NUMS[oi]} <span style="font-family:var(--font-serif);font-size:1rem;">${escapeHtml(opt.label)}</span></button>`;
+          }).join("");
+          innerHtml = `${promptHtml}<div class="mock-choices-row">${optsHtml}</div>`;
+        }
+
+        const revealHtml = (paper.graded || it.showAnswer)
+          ? `<div class="mock-answer-reveal"><strong class="${paper.graded ? (it.isCorrect ? "ok" : "no") : ""}">${paper.graded ? (it.isCorrect ? "✓ 정답" : "✕ 오답") + " · " : ""}정답: ${escapeHtml(it.answerDisplay)}</strong><div style="color:var(--ink-muted);margin-top:2px;">${escapeHtml(it.explain)}</div></div>`
+          : "";
+
+        return `
+          <div class="mock-q-item ${gradedCls}">
+            <div class="mock-q-top">
+              <span class="mock-q-num">[問 ${it.num}]</span>
+            </div>
+            ${innerHtml}
+            ${revealHtml}
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <section class="mock-section-card">
+          <div class="mock-section-head">
+            <h3>[問 ${sec.startNum}-${sec.endNum}] ${escapeHtml(sec.title)}</h3>
+            <span class="mock-section-meta">${sec.items.length}문항</span>
+          </div>
+          <div class="mock-questions-grid">${itemsHtml}</div>
+        </section>
+      `;
+    }).join("");
+
+    elCardsContainer.innerHTML = `${toolbarHtml}${scoreHtml}${sectionsHtml}`;
+
+    // Wire mock interactive controls cleanly
+    $("mock-grade-select").addEventListener("change", (e) => {
+      state.mockGrade = e.target.value;
+      generateMockExamPaper(state.mockGrade, state.mockMode);
+      renderMockExamTab();
+    });
+    $("mock-mode-select").addEventListener("change", (e) => {
+      state.mockMode = e.target.value;
+      generateMockExamPaper(state.mockGrade, state.mockMode);
+      renderMockExamTab();
+    });
+    $("btn-mock-generate").addEventListener("click", () => {
+      generateMockExamPaper(state.mockGrade, state.mockMode);
+      renderMockExamTab();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    $("btn-mock-grade").addEventListener("click", () => {
+      gradeMockExamPaper();
+      renderMockExamTab();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    $("btn-mock-print").addEventListener("click", () => {
+      buildMockPrintSheet();
+      setTimeout(() => window.print(), 80);
+    });
+
+    elCardsContainer.querySelectorAll("[data-mock-qid]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        paper.answers[Number(inp.dataset.mockQid)] = inp.value;
+      });
+    });
+    elCardsContainer.querySelectorAll("[data-choice-q]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const qid = Number(btn.dataset.choiceQ);
+        paper.answers[qid] = Number(btn.dataset.choiceIdx);
+        const parent = btn.closest(".mock-choices-row");
+        parent.querySelectorAll(".mock-choice-btn").forEach((b) => b.classList.remove("selected"));
+        btn.classList.add("selected");
+      });
+    });
+    elCardsContainer.querySelectorAll("[data-self-q]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const qid = Number(btn.dataset.selfQ);
+        paper.selfGrades[qid] = btn.dataset.selfVal;
+        const parent = btn.closest(".mock-write-controls");
+        parent.querySelectorAll("[data-self-q]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+      });
+    });
+    elCardsContainer.querySelectorAll("[data-toggle-write-ans]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const qid = Number(btn.dataset.toggleWriteAns);
+        const targetItem = paper.sections.flatMap((s) => s.items).find((x) => x.num === qid);
+        if (targetItem) {
+          targetItem.showAnswer = !targetItem.showAnswer;
+          renderMockExamTab();
+        }
+      });
+    });
+  }
+
+  // ---------------- PRINT / PDF WORKBOOK (1 CHAR PER CARD, 10 PRACTICE BOXES) ----------------
+  $("btn-open-print").addEventListener("click", () => {
+    if (state.tab === "mock") {
+      buildMockPrintSheet();
+      setTimeout(() => window.print(), 80);
+      return;
+    }
+    const isCjm = state.tab === "cheonjamun";
+    const lvlKey = isCjm ? "cheonjamun" : getActiveLevelKey();
+    const ds = DATASETS[lvlKey];
+    const maxUnits = isCjm ? 50 : (ds ? ds.meta.totalSteps : 1);
+    const curIdx = isCjm ? state.cjmUnit : state.step;
+
+    $("print-level-name").textContent = isCjm ? "천자문 1,000자 (50강)" : `${ds.meta.orgName} ${ds.meta.label}`;
+    $("print-cur-day").textContent = isCjm ? `제${String(curIdx).padStart(2, "0")}강 (20자)` : `Step ${String(curIdx).padStart(2, "0")} (20자)`;
     $("print-day-from").max = maxUnits;
     $("print-day-to").max = maxUnits;
     $("print-day-from").value = curIdx;
-    $("print-day-to").value = Math.min(maxUnits, curIdx + 4);
+    $("print-day-to").value = Math.min(maxUnits, curIdx + 2);
     elPrintOverlay.classList.remove("hidden");
   });
 
@@ -1900,7 +3751,7 @@
 
   function buildPrintWorkbook() {
     const isCjm = state.tab === "cheonjamun";
-    const lvlKey = isCjm ? "cheonjamun" : state.tab === "high" ? "high" : "middle";
+    const lvlKey = isCjm ? "cheonjamun" : getActiveLevelKey();
     const scope = document.querySelector('input[name="print-scope"]:checked').value;
     const optCover = $("print-opt-cover").checked;
     const optFan = $("print-opt-fanning").checked;
@@ -1969,69 +3820,68 @@
     }
 
     const ds = DATASETS[lvlKey];
-    let selectedDays = [];
-    if (scope === "current-day") selectedDays = [ds.days[state.day - 1]];
+    const maxSteps = ds.meta.totalSteps;
+    let selectedSteps = [];
+    if (scope === "current-day") selectedSteps = [ds.steps[state.step - 1]];
     else if (scope === "range") {
-      const f = Math.max(1, Math.min(45, Number($("print-day-from").value) || 1));
-      const t = Math.max(f, Math.min(45, Number($("print-day-to").value) || f));
-      selectedDays = ds.days.slice(f - 1, t);
-    } else selectedDays = ds.days;
+      const f = Math.max(1, Math.min(maxSteps, Number($("print-day-from").value) || 1));
+      const t = Math.max(f, Math.min(maxSteps, Number($("print-day-to").value) || f));
+      selectedSteps = ds.steps.slice(f - 1, t);
+    } else selectedSteps = ds.steps;
 
-    const levelTitle = lvlKey === "middle" ? "중학교 기초 한자 900자" : "고등학교 기초 한자 900자";
-    const rangeStr = selectedDays.length === 1
-      ? `Day ${String(selectedDays[0].day).padStart(2, "0")}`
-      : `Day ${String(selectedDays[0].day).padStart(2, "0")} ~ Day ${String(selectedDays[selectedDays.length - 1].day).padStart(2, "0")}`;
+    const levelTitle = `${ds.meta.orgName} ${ds.meta.label} 한자 학습 워크북`;
+    const rangeStr = selectedSteps.length === 1
+      ? `Step ${String(selectedSteps[0].step).padStart(2, "0")}`
+      : `Step ${String(selectedSteps[0].step).padStart(2, "0")} ~ Step ${String(selectedSteps[selectedSteps.length - 1].step).padStart(2, "0")}`;
 
     if (optCover) {
+      const totalC = selectedSteps.reduce((acc, s) => acc + s.pairs.length, 0);
       chunks.push(`
         <section class="print-cover">
           <div>
-            <div class="print-cover-seal">基礎漢字 1800</div>
-            <h1>${levelTitle}</h1>
-            <h2>2자 조합 필순 학습 교재 (${rangeStr})</h2>
+            <div class="print-cover-seal">檢定漢字</div>
+            <h1>${escapeHtml(levelTitle)}</h1>
+            <h2>하루 20자 1자 집중 필순 워크북 (${rangeStr})</h2>
           </div>
           <div class="print-cover-meta">
-            <div>수록 범위: ${selectedDays.length}개 단원 · 총 ${selectedDays.length * 10}쌍 (${selectedDays.length * 20}자)</div>
-            <div>출전: 대한민국 교육부 한문 교육용 기초 한자 1,800자</div>
+            <div>수록 범위: ${selectedSteps.length}개 Step · 총 ${totalC}자 (한자당 10칸 쓰기 연습)</div>
+            <div>출전: ${escapeHtml(ds.meta.orgName)} 배정한자 DB</div>
           </div>
         </section>
       `);
     }
 
-    selectedDays.forEach((d) => {
-      d.pairs.forEach((pair) => {
-        const colsHtml = pair.chars.map((ch) => {
-          const sd = getStrokeData(ch.hanja, lvlKey);
-          const fanHtml = optFan
-            ? `<div class="print-fan-strip">${sd.s.map((_, k) => `<div class="print-fan-box">${renderFanningStepSvg(sd, k + 1)}</div>`).join("")}</div>`
-            : "";
-          const practiceHtml = optPractice
-            ? `<div class="print-practice-row">${[true, true, false, false, false, false].map((g) => `<div class="print-practice-cell">${renderTianPracticeSvg(sd, g)}</div>`).join("")}</div>`
-            : "";
-          const exText = (ch.examples || []).map((e) => `${e.w}(${e.r})`).join(", ");
-          return `
-            <div class="print-char-col">
-              <div class="print-char-head">
-                <div class="print-main-tian">${renderMainGlyphSvg(ch.hanja, sd, { showNums: true })}</div>
-                <div class="print-char-info">
-                  <div class="print-char-huneum">${escapeHtml(ch.hun)} ${escapeHtml(ch.eum)}</div>
-                  <div>부수 ${escapeHtml(ch.radical)} (${escapeHtml(ch.radicalName)}) · 총 ${sd.s.length}획</div>
-                  ${exText ? `<div>활용: ${escapeHtml(exText)}</div>` : ""}
-                </div>
-              </div>
-              ${fanHtml}${practiceHtml}
-            </div>
-          `;
-        }).join("");
+    const practicePattern10 = [true, true, false, false, false, false, false, false, false, false];
+    selectedSteps.forEach((st) => {
+      st.pairs.forEach((pair) => {
+        const ch = pair.chars[0];
+        const sd = getStrokeData(ch.hanja, lvlKey);
+        const hasSd = (sd.s || []).length > 0;
+        const scount = hasSd ? sd.s.length : (ch.strokeCount || "-");
+        const fanHtml = optFan && hasSd
+          ? `<div class="print-fan-strip">${sd.s.map((_, k) => `<div class="print-fan-box">${renderFanningStepSvg(sd, k + 1)}</div>`).join("")}</div>`
+          : "";
+        const practiceHtml = optPractice
+          ? `<div class="print-practice-row">${practicePattern10.map((g) => `<div class="print-practice-cell">${renderTianPracticeSvg(sd, g && hasSd)}</div>`).join("")}</div>`
+          : "";
+        const exText = (ch.examples || []).map((e) => `${e.w}(${e.r})`).join(", ");
 
         chunks.push(`
           <article class="print-pair-card">
             <div class="print-pair-head">
-              <div><span class="print-pair-word">${escapeHtml(pair.word)}</span><span class="print-pair-reading">${escapeHtml(pair.reading)}</span></div>
-              <div class="print-pair-meaning">${escapeHtml(pair.meaning)}</div>
-              <div class="print-pair-seq">Day ${String(d.day).padStart(2, "0")} · #${String(pair.seq).padStart(3, "0")}</div>
+              <div><span class="print-pair-word">${escapeHtml(ch.hanja)}</span><span class="print-pair-reading">${escapeHtml(ch.hun)} ${escapeHtml(ch.eum)}</span></div>
+              <div class="print-pair-meaning">부수 ${escapeHtml(ch.radical)} (${escapeHtml(ch.radicalName)}) · 총 ${scount}획${exText ? ` · 활용: ${escapeHtml(exText)}` : ""}</div>
+              <div class="print-pair-seq">Step ${String(st.step).padStart(2, "0")} · #${String(pair.seq).padStart(3, "0")}</div>
             </div>
-            <div class="print-char-cols">${colsHtml}</div>
+            <div class="print-char-col" style="border-right:none;padding-right:0;">
+              <div class="print-char-head">
+                <div class="print-main-tian">${renderMainGlyphSvg(ch.hanja, sd, { showNums: true })}</div>
+                <div class="print-char-info" style="flex:1;">
+                  ${fanHtml}
+                </div>
+              </div>
+              ${practiceHtml}
+            </div>
           </article>
         `);
       });
@@ -2040,13 +3890,59 @@
     elPrintSheet.innerHTML = chunks.join("");
   }
 
-  $("btn-execute-print").addEventListener("click", () => {
+  $("btn-execute-print").addEventListener("click", async () => {
+    if (state.tab !== "cheonjamun" && state.org) {
+      await ensureExamBundle(state.org, state.gradeSlug);
+    }
     buildPrintWorkbook();
     elPrintOverlay.classList.add("hidden");
     setTimeout(() => window.print(), 80);
   });
 
-  // Boot
+  // Android Capacitor Native Bridge (Back button + AdMob Banner)
+  async function initAndroidNative() {
+    const cap = window.Capacitor;
+    if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) return;
+    const plugins = cap.Plugins || {};
+
+    if (plugins.App && plugins.App.addListener) {
+      plugins.App.addListener("backButton", () => {
+        const openModalIds = ["signup-overlay", "voice-overlay", "print-overlay", "quiz-overlay"];
+        for (const mid of openModalIds) {
+          const el = $(mid);
+          if (el && !el.classList.contains("hidden")) {
+            if (mid === "quiz-overlay" || mid === "voice-overlay") VoiceEngine.stopPlayback();
+            el.classList.add("hidden");
+            return;
+          }
+        }
+        if (state.user && state.org) {
+          VoiceEngine.stopPlayback();
+          state.org = null;
+          renderAll();
+          return;
+        }
+        if (plugins.App.exitApp) plugins.App.exitApp();
+      });
+    }
+
+    if (plugins.AdMob) {
+      try {
+        await plugins.AdMob.initialize({ initializeForTesting: true });
+        await plugins.AdMob.showBanner({
+          adId: "ca-app-pub-3940256099942544/6300978111",
+          adSize: "ADAPTIVE_BANNER",
+          position: "BOTTOM_CENTER",
+          margin: 0,
+          isTesting: true,
+        });
+        document.body.style.paddingBottom = "64px";
+      } catch {}
+    }
+  }
+
+  // Boot (starts on organization picker landing)
   VoiceEngine.init();
   renderAll();
+  initAndroidNative();
 })();

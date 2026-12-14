@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">한자검정준비</string>
+    <string name="title_activity_main">한자검정준비</string>
+    <string name="package_name">com.hanja.certprep</string>
+    <string name="custom_url_scheme">com.hanja.certprep</string>
+</resources>

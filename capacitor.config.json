@@ -1,0 +1,8 @@
+{
+  "appId": "com.hanja.certprep",
+  "appName": "한자검정준비",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -5,5 +5,13 @@
   "description": "기초 한자 1800자 · 한자쓰기 기초 · 천자문 1000자 · 무료 한국어 음성 받아쓰기 교재",
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^9.0.0",
+    "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0"
   }
 }

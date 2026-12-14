@@ -3,62 +3,163 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>기초 한자 1800 · 천자문 · 한자쓰기 교재</title>
+  <title>한자검정준비 · 한국어문회 · 대한검정회 급수별 학습 교재</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@500;700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body class="tab-middle">
-  <!-- Top App Header -->
-  <header class="app-header no-print">
-    <div class="header-inner">
-      <div class="brand">
-        <div class="brand-seal" aria-hidden="true">漢字</div>
-        <div>
-          <h1>기초 한자 1800 · 천자문 교재</h1>
-          <p class="subtitle">한자쓰기 기초 · 중등 900 · 고등 900 · 천자문 1,000자 · 무료 한국어 음성 받아쓰기</p>
+<body class="org-eomun">
+  <!-- Login Screen -->
+  <section id="login-screen" class="login-screen no-print" aria-label="로그인">
+    <div class="login-card">
+      <div class="login-seal-lg">漢字能力檢定</div>
+
+      <form id="login-form" class="login-form">
+        <label class="login-field">
+          <span>아이디</span>
+          <input id="login-id" type="text" autocomplete="username" placeholder="아이디를 입력하세요" required />
+        </label>
+        <label class="login-field">
+          <span>비밀번호</span>
+          <input id="login-pw" type="password" autocomplete="current-password" placeholder="영문 대·소문자, 특수문자 포함 8자 이상" required />
+        </label>
+        <div id="login-msg" class="login-msg hidden" role="alert"></div>
+        <button id="btn-login-submit" type="submit" class="btn btn-primary login-submit-btn">로그인</button>
+
+        <div class="login-footer-row">
+          <button id="btn-open-signup" type="button" class="btn-link-signup">회원가입</button>
+          <label class="login-remember-check">
+            <input id="login-remember" type="checkbox" />
+            <span>로그인 정보 저장</span>
+          </label>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Sign-Up Modal -->
+  <div id="signup-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="signup-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="signup-modal-title">회원가입</h3>
+        <button class="modal-close" data-close="signup-overlay" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="signup-form" class="login-form">
+          <label class="login-field">
+            <span>아이디</span>
+            <input id="signup-id" type="text" autocomplete="username" placeholder="사용할 아이디를 입력하세요" required />
+          </label>
+          <label class="login-field">
+            <span>활동명</span>
+            <input id="signup-nickname" type="text" placeholder="표시될 활동명(닉네임)을 입력하세요" required />
+          </label>
+          <label class="login-field">
+            <span>비밀번호</span>
+            <input id="signup-pw" type="password" autocomplete="new-password" placeholder="영문 대·소문자, 특수문자 포함 8자 이상" required />
+            <small class="pw-rule-hint">8자 이상 · 영문 대문자, 소문자, 특수문자 필수 (한글 불가)</small>
+          </label>
+          <label class="login-field">
+            <span>비밀번호 확인</span>
+            <input id="signup-pw-confirm" type="password" autocomplete="new-password" placeholder="비밀번호를 한 번 더 입력하세요" required />
+          </label>
+          <div id="signup-msg" class="login-msg hidden" role="alert"></div>
+          <div class="modal-footer" style="padding:8px 0 0;border-top:none;">
+            <button type="button" class="btn btn-secondary" data-close="signup-overlay">취소</button>
+            <button id="btn-signup-submit" type="submit" class="btn btn-primary">저장 (가입하기)</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Organization Selector Landing Screen -->
+  <section id="org-landing" class="org-landing no-print hidden" aria-label="주관단체 선택">
+    <div class="landing-user-bar">
+      <span id="landing-user-id" class="user-badge-pill"></span>
+      <button id="btn-landing-logout" type="button" class="btn-outline-sm">로그아웃</button>
+    </div>
+    <div class="org-landing-inner">
+      <div class="org-landing-seal org-landing-seal-lg">漢字能力檢定</div>
+
+      <div class="org-cards-grid">
+        <div class="org-card org-card-eomun">
+          <div>
+            <h2>사단법인 한국어문회 검정시험</h2>
+            <div id="schedule-eomun" class="org-schedule-box">시험 일정을 불러오는 중...</div>
+          </div>
+          <button type="button" class="org-card-cta" data-pick-org="eomun">한국어문회 학습 시작 →</button>
+        </div>
+
+        <div class="org-card org-card-daehan">
+          <div>
+            <h2>사단법인 대한검정회 검정시험</h2>
+            <div id="schedule-daehan" class="org-schedule-box">시험 일정을 불러오는 중...</div>
+          </div>
+          <button type="button" class="org-card-cta" data-pick-org="daehan">대한검정회 학습 시작 →</button>
+        </div>
+
+        <div class="org-card org-card-cjm">
+          <div>
+            <h2>천자문 공부하기</h2>
+            <p class="org-card-desc">하늘 천(天) 땅 지(地)부터 1,000자를 50강(1강 20자)으로 나누어 뜻풀이·필순·여성 음성 반복 암기로 학습합니다.</p>
+          </div>
+          <button type="button" class="org-card-cta" data-pick-org="cheonjamun">천자문 공부하기 →</button>
         </div>
       </div>
+    </div>
+  </section>
 
-      <div class="header-controls">
-        <div class="level-tabs" role="tablist" aria-label="교재 과정 선택">
-          <button id="tab-basics" class="level-tab" role="tab" aria-selected="false" data-tab="basics">
-            한자쓰기 기초
-          </button>
-          <button id="tab-middle" class="level-tab active" role="tab" aria-selected="true" data-tab="middle">
-            중등기초 <span class="tab-count">900자</span>
-          </button>
-          <button id="tab-high" class="level-tab" role="tab" aria-selected="false" data-tab="high">
-            고등기초 <span class="tab-count">900자</span>
-          </button>
-          <button id="tab-cheonjamun" class="level-tab" role="tab" aria-selected="false" data-tab="cheonjamun">
-            천자문 <span class="tab-count">1,000자</span>
-          </button>
-        </div>
-
-        <div class="search-box">
-          <input id="search-input" type="search" placeholder="한자, 음, 훈, 뜻 검색 (예: 일월, 천지)" aria-label="한자 검색" />
-          <button id="search-clear" class="icon-btn hidden" title="검색 초기화" aria-label="검색 초기화">✕</button>
+  <!-- Top App Header -->
+  <header id="app-header" class="app-header no-print hidden">
+    <div class="header-inner">
+      <div class="header-top-row">
+        <div class="brand">
+          <div class="brand-seal" aria-hidden="true">檢定</div>
+          <div class="brand-text">
+            <h1>한자검정준비</h1>
+            <span id="org-active-pill" class="org-active-pill">한국어문회</span>
+          </div>
         </div>
 
         <div class="action-buttons">
-          <button id="btn-open-voice" class="btn btn-secondary" title="무료 한국어 음성 설정">🎙️ 음성</button>
-          <button id="btn-open-quiz" class="btn btn-secondary">📝 퀴즈</button>
-          <button id="btn-open-print" class="btn btn-primary">🖨️ 인쇄 / PDF</button>
+          <button id="btn-open-voice" class="btn btn-secondary btn-compact" title="음성 및 화면 설정">⚙️ 설정</button>
+          <button id="btn-header-logout" class="btn btn-secondary btn-compact" title="로그아웃">로그아웃</button>
+        </div>
+      </div>
+
+      <div class="header-nav-row">
+        <div id="header-level-tabs" class="level-tabs" role="tablist" aria-label="교재 과정 선택">
+          <button id="btn-switch-org" class="btn-org-back" title="처음 화면으로 돌아가기">← 처음 화면</button>
+          <button id="tab-info" class="level-tab" role="tab" aria-selected="false" data-tab="info">시험정보</button>
+          <button id="tab-basics" class="level-tab" role="tab" aria-selected="false" data-tab="basics">한자쓰기 기초</button>
+          <button id="tab-mock" class="level-tab hidden" role="tab" aria-selected="false" data-tab="mock">📋 모의시험 보기</button>
+        </div>
+      </div>
+
+      <div class="header-filter-row">
+        <div id="grade-select-wrap" class="grade-select-wrap active">
+          <label for="grade-target-select" class="grade-select-label">급수</label>
+          <select id="grade-target-select" class="grade-target-select" aria-label="급수 선택"></select>
+        </div>
+
+        <div class="search-box">
+          <input id="search-input" type="search" placeholder="한자, 음, 훈, 뜻 검색 (예: 명중, 命中)" aria-label="한자 검색" />
+          <button id="search-clear" class="icon-btn hidden" title="검색 초기화" aria-label="검색 초기화">✕</button>
         </div>
       </div>
     </div>
   </header>
 
   <!-- Main Layout -->
-  <div id="app-layout" class="app-layout no-print">
+  <div id="app-layout" class="app-layout no-print hidden">
     <!-- Sidebar -->
     <aside id="app-sidebar" class="sidebar" aria-label="단원 목차">
       <div class="progress-panel">
         <div class="progress-top">
-          <span id="progress-label" class="progress-label">중등 학습 진도</span>
-          <span id="progress-numbers" class="progress-numbers">0 / 450쌍 (0%)</span>
+          <span id="progress-label" class="progress-label">6급 목표 진도</span>
+          <span id="progress-numbers" class="progress-numbers">0 / 154단어 (0%)</span>
         </div>
         <div class="progress-bar-track">
           <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%"></div>
@@ -66,8 +167,8 @@
       </div>
 
       <div class="sidebar-header-row">
-        <span id="sidebar-caption">45일 커리큘럼 (하루 10쌍 · 20자)</span>
-        <button id="btn-mobile-days" class="mobile-days-toggle" aria-expanded="false">목차 펼치기 ▾</button>
+        <span id="sidebar-caption" class="hidden"></span>
+        <button id="btn-mobile-days" class="mobile-days-toggle" aria-expanded="false" style="width:100%;">커리큘럼 펼치기 ▾</button>
       </div>
       <nav id="day-list" class="day-list"></nav>
     </aside>
@@ -75,25 +176,15 @@
     <!-- Main Study Stage -->
     <main class="main-stage">
       <section id="stage-banner" class="stage-banner">
-        <div class="stage-banner-left">
-          <div class="stage-kicker" id="stage-kicker">중등 기초 한자 · Day 01</div>
-          <h2 id="stage-title" class="stage-title">日月(일월) · 天地(천지) · 山川(산천)</h2>
+        <div class="stage-banner-left" id="stage-banner-left">
+          <div class="stage-kicker" id="stage-kicker">6급 목표 · Step 01</div>
+          <h2 id="stage-title" class="stage-title">命中(명중) · 日月(일월) · 天地(천지)</h2>
           <p id="stage-stats" class="stage-stats"></p>
         </div>
         <div class="stage-banner-actions" id="stage-banner-actions">
-          <label class="toggle-pill">
-            <input type="checkbox" id="toggle-stroke-nums" checked />
-            <span>123 획번호</span>
-          </label>
-          <div class="speed-control" title="필순 애니메이션 속도">
-            <span>속도</span>
-            <select id="select-anim-speed" aria-label="필순 속도">
-              <option value="slow">느림</option>
-              <option value="normal" selected>보통</option>
-              <option value="fast">빠름</option>
-            </select>
-          </div>
-          <button id="btn-mark-day" class="btn btn-outline-sm">이 단원 모두 완료</button>
+          <button id="btn-study-play-all" class="btn btn-primary btn-sm hidden">🔊 전체 듣기</button>
+          <button id="btn-study-stop" class="btn btn-secondary btn-sm hidden" disabled>⏹ 정지</button>
+          <button id="btn-open-print" class="btn btn-primary btn-sm">🖨️ 워크북 인쇄 / PDF</button>
         </div>
       </section>
 
@@ -129,9 +220,9 @@
       <div id="cards-container" class="cards-container"></div>
 
       <footer id="day-pagination" class="day-pagination">
-        <button id="btn-prev-day" class="btn btn-secondary">← 이전 단원</button>
-        <span id="pagination-info" class="pagination-info">Day 01 / 45</span>
-        <button id="btn-next-day" class="btn btn-secondary">다음 단원 →</button>
+        <button id="btn-prev-day" class="btn btn-secondary">← 이전 Step</button>
+        <span id="pagination-info" class="pagination-info">Step 01 / 08</span>
+        <button id="btn-next-day" class="btn btn-secondary">다음 Step →</button>
       </footer>
     </main>
   </div>
@@ -153,19 +244,17 @@
           <label>
             범위
             <select id="quiz-scope">
-              <option value="day">현재 단원</option>
-              <option value="middle">중등기초 전체 (900자)</option>
-              <option value="high">고등기초 전체 (900자)</option>
+              <option value="day">현재 단원 (Step / 강)</option>
+              <option value="grade-all">선택 급수 전체</option>
               <option value="cheonjamun">천자문 전체 (1,000자)</option>
             </select>
           </label>
           <label>
             유형
             <select id="quiz-type">
-              <option value="mixed">종합 (혼합 출제)</option>
-              <option value="pair-to-meaning">한자 → 음·뜻</option>
-              <option value="char-to-huneum">개별 한자 → 훈·음</option>
-              <option value="meaning-to-pair">뜻 → 한자</option>
+              <option value="mixed">종합 (훈·음 / 뜻 혼합)</option>
+              <option value="char-to-huneum">한자 → 훈·음</option>
+              <option value="meaning-to-pair">훈·음 → 한자</option>
             </select>
           </label>
           <button id="btn-start-quiz" class="btn btn-primary">새 문제 시작</button>
@@ -175,9 +264,8 @@
           <label>
             범위
             <select id="dict-scope">
-              <option value="day">현재 단원 (20자)</option>
-              <option value="middle">중등기초 전체 (900자)</option>
-              <option value="high">고등기초 전체 (900자)</option>
+              <option value="day">현재 단원 (Step / 강)</option>
+              <option value="grade-all">선택 급수 전체</option>
               <option value="cheonjamun">천자문 전체 (1,000자)</option>
             </select>
           </label>
@@ -186,7 +274,6 @@
             <select id="dict-prompt-type">
               <option value="hun-only" selected>훈(뜻)만 듣기 (예: 하늘, 날)</option>
               <option value="hun-eum">훈·음 함께 듣기 (예: 하늘 천)</option>
-              <option value="pair-word">2자 단어 듣기 (중·고등)</option>
             </select>
           </label>
           <label class="check-inline">
@@ -201,32 +288,62 @@
     </div>
   </div>
 
-  <!-- Voice Settings Modal -->
+  <!-- Settings Modal (Theme & Voice) -->
   <div id="voice-overlay" class="modal-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="voice-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="voice-modal-title">🎙️ 음성 설정</h3>
+        <h3 id="voice-modal-title">⚙️ 설정</h3>
         <button class="modal-close" data-close="voice-overlay" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
-        <div class="voice-sliders-grid" style="margin-top:0;">
-          <div class="form-group">
-            <label class="form-label" for="range-voice-rate">기본 읽기 속도: <strong id="val-voice-rate">0.95x</strong></label>
-            <input id="range-voice-rate" type="range" min="0.6" max="1.4" step="0.05" value="0.95" class="full-range" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="range-voice-pitch">음높이(톤): <strong id="val-voice-pitch">1.00</strong></label>
-            <input id="range-voice-pitch" type="range" min="0.8" max="1.2" step="0.05" value="1.0" class="full-range" />
+        <div class="settings-section-block">
+          <span class="form-label">화면 테마</span>
+          <div class="theme-toggle-group">
+            <button type="button" id="btn-theme-light" class="theme-choice-btn active" data-theme-choice="light">☀️ 기본 화면</button>
+            <button type="button" id="btn-theme-dark" class="theme-choice-btn" data-theme-choice="dark">🌙 블랙 화면</button>
           </div>
         </div>
 
-        <div class="voice-test-row">
-          <button id="btn-test-voice" class="btn btn-secondary">🔊 음성 테스트 (“하늘 천, 땅 지”)</button>
-          <span id="voice-test-msg" class="voice-test-msg"></span>
+        <div class="settings-section-block" style="margin-top:16px;">
+          <span class="form-label">필순 표시 설정</span>
+          <div class="voice-sliders-grid" style="margin-top:8px;">
+            <label class="toggle-pill" style="justify-content:space-between;">
+              <span>123 획번호 표시</span>
+              <input type="checkbox" id="toggle-stroke-nums" checked />
+            </label>
+            <div class="speed-control" title="필순 애니메이션 속도" style="justify-content:space-between;">
+              <span>필순 속도</span>
+              <select id="select-anim-speed" aria-label="필순 속도">
+                <option value="slow">느림</option>
+                <option value="normal" selected>보통</option>
+                <option value="fast">빠름</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section-block" style="margin-top:16px;">
+          <span class="form-label">음성 설정</span>
+          <div class="voice-sliders-grid" style="margin-top:8px;">
+            <div class="form-group">
+              <label class="form-label" for="range-voice-rate">기본 읽기 속도: <strong id="val-voice-rate">0.95x</strong></label>
+              <input id="range-voice-rate" type="range" min="0.6" max="1.4" step="0.05" value="0.95" class="full-range" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="range-voice-pitch">음높이(톤): <strong id="val-voice-pitch">1.00</strong></label>
+              <input id="range-voice-pitch" type="range" min="0.8" max="1.2" step="0.05" value="1.0" class="full-range" />
+            </div>
+          </div>
+
+          <div class="voice-test-row">
+            <button id="btn-test-voice" class="btn btn-secondary">🔊 음성 테스트 (“하늘 천, 땅 지”)</button>
+            <span id="voice-test-msg" class="voice-test-msg"></span>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
-        <button id="btn-reset-voice" class="btn btn-secondary">기본값 복원</button>
+        <button type="button" id="btn-reset-voice" class="btn btn-secondary">기본값 복원</button>
+        <a href="privacy.html" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="text-decoration:none;">개인정보처리방침</a>
         <button class="btn btn-primary" data-close="voice-overlay">닫기</button>
       </div>
     </div>
@@ -242,8 +359,8 @@
       <div class="modal-body">
         <div class="print-form">
           <div class="form-group">
-            <span class="form-label">인쇄 범위 (<strong id="print-level-name">중등기초</strong>)</span>
-            <label class="radio-row"><input type="radio" name="print-scope" value="current-day" checked /> 현재 단원만 (<span id="print-cur-day">Day 01</span>)</label>
+            <span class="form-label">인쇄 범위 (<strong id="print-level-name">6급 목표</strong>)</span>
+            <label class="radio-row"><input type="radio" name="print-scope" value="current-day" checked /> 현재 단원만 (<span id="print-cur-day">Step 01</span>)</label>
             <label class="radio-row">
               <input type="radio" name="print-scope" value="range" /> 단원 범위 지정:
               <input type="number" id="print-day-from" min="1" max="50" value="1" class="num-input" /> ~
@@ -272,14 +389,17 @@
   <!-- Print-only A4 Workbook Container -->
   <div id="print-sheet" class="print-only" aria-hidden="true"></div>
 
-  <!-- Offline & Vercel Data Bundles -->
+  <!-- Local Host Data Bundles -->
+  <script src="data/exam-info.js?v=2"></script>
   <script src="data/strokes-basics.js"></script>
-  <script src="data/hanja-middle.js"></script>
-  <script src="data/hanja-high.js"></script>
-  <script src="data/strokes-middle.js"></script>
-  <script src="data/strokes-high.js"></script>
+  <script src="data/eomun-index.js"></script>
+  <script src="data/daehan-index.js"></script>
+  <script src="data/eomun-6.js"></script>
+  <script src="data/daehan-6.js"></script>
   <script src="data/cheonjamun.js"></script>
   <script src="data/strokes-cheonjamun.js"></script>
+  <script src="data/audio-manifest.js"></script>
+  <script src="data/mock-eomun-8to6.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
