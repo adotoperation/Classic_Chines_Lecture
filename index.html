@@ -83,31 +83,34 @@
     <div class="org-landing-inner">
       <div class="org-landing-seal org-landing-seal-lg">漢字能力檢定</div>
 
-      <div class="org-cards-grid">
-        <div class="org-card org-card-eomun">
-          <div>
-            <h2>사단법인 한국어문회 검정시험</h2>
-            <div id="schedule-eomun" class="org-schedule-box">시험 일정을 불러오는 중...</div>
+      <!-- Personal Study Dashboard & Goal Setting -->
+      <section id="personal-dashboard" class="personal-dashboard" aria-label="나의 학습 대시보드">
+        <div class="pd-header">
+          <div class="pd-title-wrap">
+            <span class="pd-kicker">MY STUDY DASHBOARD</span>
+            <h2 id="pd-greeting" class="pd-title">나의 학습 목표 및 누적 진도</h2>
           </div>
-          <button type="button" class="org-card-cta" data-pick-org="eomun">한국어문회 학습 시작 →</button>
+          <div class="pd-goal-controls">
+            <div class="pd-select-group">
+              <label for="goal-org-select" class="pd-label">목표 과정</label>
+              <select id="goal-org-select" class="pd-select">
+                <option value="eomun">한국어문회</option>
+                <option value="daehan">대한검정회</option>
+                <option value="cheonjamun">천자문</option>
+              </select>
+            </div>
+            <div id="goal-grade-wrap" class="pd-select-group">
+              <label for="goal-grade-select" class="pd-label">목표 급수</label>
+              <select id="goal-grade-select" class="pd-select"></select>
+            </div>
+            <button id="btn-start-goal-study" type="button" class="pd-start-btn">공부 시작 →</button>
+          </div>
         </div>
 
-        <div class="org-card org-card-daehan">
-          <div>
-            <h2>사단법인 대한검정회 검정시험</h2>
-            <div id="schedule-daehan" class="org-schedule-box">시험 일정을 불러오는 중...</div>
-          </div>
-          <button type="button" class="org-card-cta" data-pick-org="daehan">대한검정회 학습 시작 →</button>
-        </div>
-
-        <div class="org-card org-card-cjm">
-          <div>
-            <h2>천자문 공부하기</h2>
-            <p class="org-card-desc">하늘 천(天) 땅 지(地)부터 1,000자를 50강(1강 20자)으로 나누어 뜻풀이·필순·여성 음성 반복 암기로 학습합니다.</p>
-          </div>
-          <button type="button" class="org-card-cta" data-pick-org="cheonjamun">천자문 공부하기 →</button>
-        </div>
-      </div>
+        <div id="pd-summary" class="pd-summary"></div>
+        <div id="pd-grade-breakdown" class="pd-breakdown"></div>
+        <div id="pd-schedule-box" class="pd-schedule-box hidden"></div>
+      </section>
     </div>
   </section>
 
@@ -131,7 +134,7 @@
 
       <div class="header-nav-row">
         <div id="header-level-tabs" class="level-tabs" role="tablist" aria-label="교재 과정 선택">
-          <button id="btn-switch-org" class="btn-org-back" title="처음 화면으로 돌아가기">← 처음 화면</button>
+          <button id="btn-switch-org" class="btn-org-back" title="대시보드로 돌아가기">← 처음으로</button>
           <button id="tab-info" class="level-tab" role="tab" aria-selected="false" data-tab="info">시험정보</button>
           <button id="tab-basics" class="level-tab" role="tab" aria-selected="false" data-tab="basics">한자쓰기 기초</button>
           <button id="tab-mock" class="level-tab hidden" role="tab" aria-selected="false" data-tab="mock">📋 모의시험 보기</button>
@@ -184,6 +187,7 @@
         <div class="stage-banner-actions" id="stage-banner-actions">
           <button id="btn-study-play-all" class="btn btn-primary btn-sm hidden">🔊 전체 듣기</button>
           <button id="btn-study-stop" class="btn btn-secondary btn-sm hidden" disabled>⏹ 정지</button>
+          <button id="btn-open-quiz" class="btn btn-secondary btn-sm">📝 퀴즈</button>
           <button id="btn-open-print" class="btn btn-primary btn-sm">🖨️ 워크북 인쇄 / PDF</button>
         </div>
       </section>
@@ -207,12 +211,12 @@
           </div>
         </div>
         <div class="cjm-memorize-controls">
+          <button id="btn-cjm-dictation" class="btn btn-outline-sm">📝 퀴즈</button>
           <div class="mask-segmented" role="group" aria-label="암기 가리기">
             <button class="mask-btn active" data-mask="none">모두 보기</button>
             <button class="mask-btn" data-mask="hide-huneum">훈·음 가리기</button>
             <button class="mask-btn" data-mask="hide-hanja">한자 가리기</button>
           </div>
-          <button id="btn-cjm-dictation" class="btn btn-outline-sm">✍️ 이 20자 받아쓰기</button>
         </div>
         <div id="cjm-now-playing" class="cjm-now-playing hidden"></div>
       </section>

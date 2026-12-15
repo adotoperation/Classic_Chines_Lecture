@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>한자검증앱 · 학습자 도전 급수 대시보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #FAF9F5;
+  --surface: #FFFFFF;
+  --soft: #F5F0E8;
+  --dark: #181715;
+  --ink: #141413;
+  --ink2: #3D3D3A;
+  --mute: #6C6A64;
+  --hair: #E6DFD8;
+  --coral: #CC785C;
+  --coral-soft: #FDF3EF;
+  --ok: #2E8555;
+  --ok-soft: #ECF7F0;
+  --warn: #C88A0A;
+  --warn-soft: #FEF7E6;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: keep-all;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono { font-family: 'JetBrains Mono', monospace; }
+.serif { font-family: 'Noto Serif KR', serif; font-weight: 400; }
+
+/* Topbar */
+.topbar {
+  background: var(--dark);
+  color: #FAF9F5;
+  padding: 0 28px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--coral);
+  color: #FFFFFF;
+}
+
+.brand-title {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-select {
+  background: #2A2824;
+  color: #FAF9F5;
+  border: 1px solid #3F3C36;
+  border-radius: 7px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.btn-refresh {
+  background: rgba(250, 249, 245, 0.12);
+  color: #FAF9F5;
+  border: 1px solid rgba(250, 249, 245, 0.22);
+  border-radius: 7px;
+  padding: 7px 13px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-refresh:hover { background: rgba(250, 249, 245, 0.2); }
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 26px 28px 52px;
+}
+
+.status-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--mute);
+  margin-bottom: 16px;
+}
+
+/* Hero Challenge Card */
+.hero-card {
+  background: var(--dark);
+  color: #FAF9F5;
+  border-radius: 14px;
+  padding: 28px 32px;
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 32px;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.hero-kicker {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  color: var(--coral);
+  letter-spacing: 1.2px;
+  margin-bottom: 8px;
+}
+
+.hero-grade {
+  font-family: 'Noto Serif KR', serif;
+  font-size: 36px;
+  font-weight: 400;
+  margin: 0 0 8px;
+  line-height: 1.2;
+}
+
+.hero-sub {
+  font-size: 14.5px;
+  color: #B9B4AA;
+  margin: 0 0 18px;
+}
+
+.hero-badge {
+  display: inline-block;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: rgba(204, 120, 92, 0.18);
+  color: #F4A68C;
+  border: 1px solid rgba(204, 120, 92, 0.35);
+}
+
+.hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.hm-box {
+  background: #24221F;
+  border: 1px solid #34312C;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.hm-lbl { font-size: 12px; color: #A09D96; margin-bottom: 4px; }
+.hm-val { font-size: 22px; font-weight: 700; color: #FAF9F5; }
+.hm-val.coral { color: var(--coral); }
+
+/* Section Heading */
+.sec-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Grade Summary Grid */
+.grade-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.grade-card {
+  background: var(--surface);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+
+.grade-card.primary {
+  border-top: 3px solid var(--coral);
+}
+
+.gc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.gc-name { font-size: 16px; font-weight: 700; }
+.gc-org { font-size: 12px; color: var(--mute); }
+
+.gc-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: var(--coral-soft);
+  color: var(--coral);
+}
+
+.progress-bar-bg {
+  height: 8px;
+  background: var(--soft);
+  border-radius: 9999px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  background: var(--ok);
+  border-radius: 9999px;
+  transition: width 0.3s ease;
+}
+
+.gc-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--ink2);
+  margin-top: 8px;
+}
+
+/* Day Breakdown + Table */
+.split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  padding: 20px 22px;
+}
+
+.day-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.day-item {
+  background: var(--bg);
+  border: 1px solid var(--hair);
+  border-radius: 9px;
+  padding: 12px 14px;
+}
+
+.day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.day-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--mute);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+  padding: 10px 8px;
+  border-bottom: 1.5px solid var(--ink);
+}
+
+td {
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--hair);
+  color: var(--ink2);
+}
+
+.pct-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.pct-100 { background: var(--ok-soft); color: var(--ok); }
+.pct-mid { background: var(--warn-soft); color: var(--warn); }
+
+.empty-box {
+  background: var(--surface);
+  border: 1px dashed var(--hair);
+  border-radius: 12px;
+  padding: 40px;
+  text-align: center;
+  color: var(--mute);
+}
+
+@media (max-width: 900px) {
+  .hero-card { grid-template-columns: 1fr; }
+  .split-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="pill">LIVE DASHBOARD</span>
+    <span class="brand-title">한자검증앱 · 학습자 도전 급수 대시보드</span>
+  </div>
+  <div class="controls">
+    <select class="user-select" id="userSelect">
+      <option value="">불러오는 중...</option>
+    </select>
+    <button class="btn-refresh" id="refreshBtn">↻ 시트 새로고침</button>
+  </div>
+</header>
+
+<main class="container">
+  <div class="status-line">
+    <span id="syncStatus">Google Sheets (데이터 정보) 연동 대기 중...</span>
+    <span class="mono" id="lastSyncTime"></span>
+  </div>
+
+  <div id="dashboardRoot"></div>
+</main>
+
+<script>
+(function () {
+  const SHEET_ID = "1AvjKkwrBH085qJ_Pfi9Gms8W14d487pOwEtheHpTERw";
+  const DATA_CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=1551493882`;
+  const USERS_CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=2011537635`;
+
+  let allUsageRows = [];
+  let allUsersMap = new Map();
+  let selectedUserId = "";
+
+  function parseCSV(text) {
+    const rows = [];
+    let cur = [];
+    let val = "";
+    let inQuotes = false;
+    const clean = text.replace(/^\uFEFF/, "");
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      const next = clean[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') { val += '"'; i++; }
+        else if (ch === '"') { inQuotes = false; }
+        else { val += ch; }
+      } else {
+        if (ch === '"') { inQuotes = true; }
+        else if (ch === ",") { cur.push(val.trim()); val = ""; }
+        else if (ch === "\r" && next === "\n") { cur.push(val.trim()); rows.push(cur); cur = []; val = ""; i++; }
+        else if (ch === "\n" || ch === "\r") { cur.push(val.trim()); rows.push(cur); cur = []; val = ""; }
+        else { val += ch; }
+      }
+    }
+    if (val.length > 0 || cur.length > 0) {
+      cur.push(val.trim());
+      rows.push(cur);
+    }
+    return rows.filter(r => r.some(c => c !== ""));
+  }
+
+  function parseNum(v) {
+    return Number(String(v || "0").replace(/[^0-9.-]/g, "")) || 0;
+  }
+
+  async function loadData() {
+    document.getElementById("syncStatus").textContent = "Google Sheets에서 최신 학습 기록을 불러오는 중...";
+    try {
+      const [dataResp, userResp] = await Promise.all([
+        fetch(DATA_CSV_URL + "&_t=" + Date.now()),
+        fetch(USERS_CSV_URL + "&_t=" + Date.now())
+      ]);
+
+      const dataRows = parseCSV(await dataResp.text());
+      const userRows = parseCSV(await userResp.text());
+
+      allUsersMap.clear();
+      userRows.slice(1).forEach(cols => {
+        const id = cols[0] || "";
+        if (id) {
+          allUsersMap.set(id, {
+            id,
+            joinedAt: cols[2] || "",
+            lastLogin: cols[3] || "",
+            nickname: cols[4] || id
+          });
+        }
+      });
+
+      allUsageRows = dataRows.slice(1).map(cols => ({
+        id: cols[0] || "",
+        nickname: cols[1] || cols[0] || "",
+        org: cols[2] || "",
+        grade: cols[3] || "",
+        day: cols[4] || "",
+        doneCount: parseNum(cols[5]),
+        totalCount: parseNum(cols[6]),
+        percent: parseNum(cols[7]),
+        quizCount: parseNum(cols[8]),
+        lastStudied: cols[9] || ""
+      })).filter(r => r.id);
+
+      populateUserSelect();
+      renderDashboard();
+
+      document.getElementById("syncStatus").textContent = `연동 완료 · 총 ${allUsageRows.length}건의 학습 기록 조회됨`;
+      document.getElementById("lastSyncTime").textContent = "Updated: " + new Date().toLocaleTimeString("ko-KR");
+    } catch (err) {
+      document.getElementById("syncStatus").textContent = "시트 조회 실패: 시트 공유 설정(링크가 있는 사용자 보기 가능) 또는 네트워크를 확인해 주세요.";
+      document.getElementById("dashboardRoot").innerHTML = `<div class="empty-box">데이터를 불러오지 못했습니다.<br>${err.message}</div>`;
+    }
+  }
+
+  function populateUserSelect() {
+    const sel = document.getElementById("userSelect");
+    const ids = new Set();
+    allUsageRows.forEach(r => ids.add(r.id));
+    allUsersMap.forEach((_, id) => ids.add(id));
+
+    const list = Array.from(ids);
+    if (!selectedUserId || !ids.has(selectedUserId)) {
+      selectedUserId = allUsageRows.length > 0 ? allUsageRows[0].id : (list[0] || "");
+    }
+
+    sel.innerHTML = list.map(id => {
+      const rowMatch = allUsageRows.find(r => r.id === id);
+      const userMatch = allUsersMap.get(id);
+      const nick = (rowMatch && rowMatch.nickname) || (userMatch && userMatch.nickname) || id;
+      const hasData = allUsageRows.some(r => r.id === id);
+      return `<option value="${id}" ${id === selectedUserId ? "selected" : ""}>${nick} (${id})${hasData ? "" : " · 기록 없음"}</option>`;
+    }).join("");
+  }
+
+  function renderDashboard() {
+    const root = document.getElementById("dashboardRoot");
+    const rows = allUsageRows.filter(r => r.id === selectedUserId);
+    const userMeta = allUsersMap.get(selectedUserId);
+    const displayName = (rows[0] && rows[0].nickname) || (userMeta && userMeta.nickname) || selectedUserId || "학습자";
+
+    if (rows.length === 0) {
+      root.innerHTML = `
+        <div class="empty-box">
+          <strong>${displayName} (${selectedUserId})</strong>님의 학습 기록이 아직 없습니다.<br>
+          앱에서 한자 암기 체크 또는 퀴즈를 풀면 이곳에 도전 급수와 진도가 표시됩니다.
+        </div>`;
+      return;
+    }
+
+    // Group by (org + grade) to determine primary target grade
+    const gradeGroupsMap = new Map();
+    rows.forEach(r => {
+      const key = `${r.org}::${r.grade}`;
+      if (!gradeGroupsMap.has(key)) {
+        gradeGroupsMap.set(key, {
+          key,
+          org: r.org,
+          grade: r.grade,
+          items: [],
+          totalDone: 0,
+          totalChars: 0,
+          totalQuiz: 0,
+          completedDays: 0,
+          latestAt: ""
+        });
+      }
+      const g = gradeGroupsMap.get(key);
+      g.items.push(r);
+      g.totalDone += r.doneCount;
+      g.totalChars += r.totalCount;
+      g.totalQuiz += r.quizCount;
+      if (r.percent >= 100) g.completedDays += 1;
+      if (r.lastStudied > g.latestAt) g.latestAt = r.lastStudied;
+    });
+
+    const groups = Array.from(gradeGroupsMap.values()).sort((a, b) => {
+      if (b.latestAt !== a.latestAt) return b.latestAt.localeCompare(a.latestAt);
+      return b.totalDone - a.totalDone;
+    });
+
+    const primary = groups[0];
+    const primaryPct = primary.totalChars > 0 ? Math.round((primary.totalDone / primary.totalChars) * 100) : 0;
+    const totalQuizAll = rows.reduce((s, r) => s + r.quizCount, 0);
+    const totalDoneAll = rows.reduce((s, r) => s + r.doneCount, 0);
+
+    let readiness = "학습 시작 단계";
+    if (primaryPct >= 80 && primary.totalQuiz >= 2) readiness = "시험 도전 추천 (고숙련)";
+    else if (primaryPct >= 50 || primary.completedDays >= 1) readiness = "집중 암기 · 퀴즈 진행 중";
+
+    // Hero Challenge Card
+    const heroHtml = `
+      <section class="hero-card">
+        <div>
+          <div class="hero-kicker">PRIMARY CHALLENGE · 주력 도전 급수</div>
+          <h1 class="hero-grade">${displayName}님은 현재 [${primary.org} ${primary.grade}] 도전 중</h1>
+          <p class="hero-sub">
+            최근 학습일시 <span class="mono">${primary.latestAt || "-"}</span> · 
+            완료한 단원 ${primary.completedDays}개 (${primary.items.length}개 단원 학습)
+          </p>
+          <span class="hero-badge">${readiness}</span>
+        </div>
+        <div class="hero-metrics">
+          <div class="hm-box">
+            <div class="hm-lbl">도전 급수 암기율</div>
+            <div class="hm-val coral mono">${primaryPct}%</div>
+          </div>
+          <div class="hm-box">
+            <div class="hm-lbl">도전 급수 퀴즈 풀이</div>
+            <div class="hm-val mono">${primary.totalQuiz}회</div>
+          </div>
+          <div class="hm-box">
+            <div class="hm-lbl">누적 암기 한자</div>
+            <div class="hm-val mono">${totalDoneAll}자</div>
+          </div>
+          <div class="hm-box">
+            <div class="hm-lbl">전체 퀴즈 풀이</div>
+            <div class="hm-val mono">${totalQuizAll}회</div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    // Grade Summary Cards
+    const gradeCardsHtml = groups.map((g, idx) => {
+      const pct = g.totalChars > 0 ? Math.round((g.totalDone / g.totalChars) * 100) : 0;
+      return `
+        <div class="grade-card ${idx === 0 ? "primary" : ""}">
+          <div class="gc-top">
+            <div>
+              <div class="gc-org">${g.org}</div>
+              <div class="gc-name">${g.grade}</div>
+            </div>
+            <span class="gc-tag">${idx === 0 ? "주력 도전" : "병행 학습"}</span>
+          </div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" style="width:${Math.min(100, pct)}%"></div>
+          </div>
+          <div class="gc-stats">
+            <span>암기 <strong>${g.totalDone} / ${g.totalChars}자</strong> (${pct}%)</span>
+            <span>퀴즈 <strong>${g.totalQuiz}회</strong></span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    // Day Breakdown for Primary Grade + Full Table
+    const sortedPrimaryItems = [...primary.items].sort((a, b) => a.day.localeCompare(b.day, undefined, { numeric: true }));
+    const dayBarsHtml = sortedPrimaryItems.map(it => `
+      <div class="day-item">
+        <div class="day-head">
+          <span>${it.day}</span>
+          <span class="pct-pill ${it.percent >= 100 ? "pct-100" : "pct-mid"}">${it.percent}%</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" style="width:${Math.min(100, it.percent)}%; background:${it.percent >= 100 ? "#2E8555" : "#CC785C"}"></div>
+        </div>
+        <div class="day-meta">
+          <span>암기 ${it.doneCount}/${it.totalCount}자 · 퀴즈 ${it.quizCount}회</span>
+          <span class="mono">${it.lastStudied}</span>
+        </div>
+      </div>
+    `).join("");
+
+    const sortedAll = [...rows].sort((a, b) => b.lastStudied.localeCompare(a.lastStudied));
+    const tableRowsHtml = sortedAll.map(r => `
+      <tr>
+        <td>${r.org} · <strong>${r.grade}</strong></td>
+        <td>${r.day}</td>
+        <td class="mono">${r.doneCount}/${r.totalCount}</td>
+        <td><span class="pct-pill ${r.percent >= 100 ? "pct-100" : "pct-mid"}">${r.percent}%</span></td>
+        <td class="mono"><strong>${r.quizCount}회</strong></td>
+        <td class="mono" style="font-size:12px;">${r.lastStudied}</td>
+      </tr>
+    `).join("");
+
+    root.innerHTML = `
+      ${heroHtml}
+      <h2 class="sec-title"><span>급수별 학습 현황</span></h2>
+      <section class="grade-grid">${gradeCardsHtml}</section>
+
+      <section class="split-grid">
+        <div class="panel">
+          <h3 class="sec-title" style="margin-bottom:14px;">${primary.org} ${primary.grade} · 단원별 진도</h3>
+          <div class="day-list">${dayBarsHtml}</div>
+        </div>
+
+        <div class="panel">
+          <h3 class="sec-title" style="margin-bottom:14px;">전체 사용 기록 (최신순)</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>과정/급수</th>
+                <th>단원</th>
+                <th>암기</th>
+                <th>진도율</th>
+                <th>퀴즈</th>
+                <th>최근 학습일시</th>
+              </tr>
+            </thead>
+            <tbody>${tableRowsHtml}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  document.getElementById("userSelect").addEventListener("change", (e) => {
+    selectedUserId = e.target.value;
+    renderDashboard();
+  });
+
+  document.getElementById("refreshBtn").addEventListener("click", loadData);
+
+  loadData();
+})();
+</script>
+</body>
+</html>

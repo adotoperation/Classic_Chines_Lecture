@@ -52,7 +52,9 @@
   const VOICE_PREFS_KEY = "hanja_voice_prefs_v1";
   const AUTH_KEY = "hanja_auth_user_v1";
   const SAVED_ID_KEY = "hanja_saved_login_id_v1";
+  const GOAL_STORAGE_KEY = "hanja_user_goal_v1";
   const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/1AvjKkwrBH085qJ_Pfi9Gms8W14d487pOwEtheHpTERw/export?format=csv&gid=2011537635";
+  const SHEET_USAGE_CSV_URL = "https://docs.google.com/spreadsheets/d/1AvjKkwrBH085qJ_Pfi9Gms8W14d487pOwEtheHpTERw/export?format=csv&gid=1551493882";
   const SHEET_SCHEDULE_CSV_URL = "https://docs.google.com/spreadsheets/d/1AvjKkwrBH085qJ_Pfi9Gms8W14d487pOwEtheHpTERw/gviz/tq?tqx=out:csv&sheet=" + encodeURIComponent("시험정보");
   const SPEED_MS = { slow: 850, normal: 500, fast: 260 };
 
@@ -202,6 +204,10 @@
     mockMode: "full",
     mockGenCount: 0,
     mockPaper: null,
+    myUsageRows: [],
+    usageLoadedFor: "",
+    usageLoading: false,
+    scheduleShowAll: false,
   };
 
   // DOM refs
@@ -278,8 +284,102 @@
       .replace(/"/g, "&quot;");
   }
 
+  let cachedAppsScriptUrl = null;
+  let usageSyncTimer = null;
+
+  async function getAppsScriptUrl() {
+    if (cachedAppsScriptUrl !== null) return cachedAppsScriptUrl;
+    try {
+      const resp = await fetch("data/sheet_config.json");
+      const cfg = resp.ok ? await resp.json() : null;
+      cachedAppsScriptUrl = (cfg && cfg.appsScriptUrl) ? cfg.appsScriptUrl : "";
+    } catch {
+      cachedAppsScriptUrl = "";
+    }
+    return cachedAppsScriptUrl;
+  }
+
+  function formatKoreanTimestamp(d = new Date()) {
+    const p = (v) => String(v).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+
+  async function syncUsageToSheet(quizIncrement = 0, scopeOverride = null) {
+    if (!state.user || !state.user.userId) return;
+    const url = await getAppsScriptUrl();
+    if (!url) return;
+
+    let orgName = "";
+    let gradeLabel = "";
+    let dayLabel = "";
+    let doneCount = 0;
+    let totalCount = 0;
+
+    if (state.tab === "cheonjamun") {
+      orgName = "천자문";
+      gradeLabel = "천자문";
+      if (scopeOverride === "grade-all") {
+        dayLabel = "전체";
+        totalCount = 50;
+        for (let u = 1; u <= 50; u++) {
+          if (state.completed.has(`cjm-unit-${u}`)) doneCount++;
+        }
+      } else {
+        dayLabel = `${state.cjmUnit}단원`;
+        totalCount = 1;
+        doneCount = state.completed.has(`cjm-unit-${state.cjmUnit}`) ? 1 : 0;
+      }
+    } else {
+      const ds = DATASETS[getActiveLevelKey()];
+      if (!ds) return;
+      orgName = ds.meta.orgName || state.org || "";
+      gradeLabel = ds.meta.label || state.gradeSlug || "";
+      if (scopeOverride === "grade-all") {
+        dayLabel = "전체";
+        ds.steps.forEach((st) => {
+          totalCount += st.pairs.length;
+          doneCount += st.pairs.filter((p) => state.completed.has(p.id)).length;
+        });
+      } else {
+        const stepObj = ds.steps[state.step - 1];
+        dayLabel = `Day ${state.step}`;
+        totalCount = stepObj ? stepObj.pairs.length : 0;
+        doneCount = stepObj ? stepObj.pairs.filter((p) => state.completed.has(p.id)).length : 0;
+      }
+    }
+
+    const payload = {
+      action: "syncUsage",
+      id: state.user.userId,
+      nickname: state.user.nickname || state.user.userId,
+      org: orgName,
+      grade: gradeLabel,
+      day: dayLabel,
+      doneCount,
+      totalCount,
+      percent: totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0,
+      quizIncrement,
+      lastStudied: formatKoreanTimestamp(),
+    };
+
+    fetch(url, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }
+
+  function scheduleUsageSync() {
+    clearTimeout(usageSyncTimer);
+    usageSyncTimer = setTimeout(() => {
+      syncUsageToSheet(0);
+    }, 800);
+  }
+
   function saveCompleted() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify([...state.completed]));
+    scheduleUsageSync();
   }
 
   function getStrokeData(char, hint) {
@@ -1820,12 +1920,18 @@
       elLayout.classList.add("hidden");
       elBody.className = "org-landing-view";
       loadAndRenderSchedules();
+      renderPersonalDashboard();
       return;
     }
 
     elOrgLanding.classList.add("hidden");
     elAppHeader.classList.remove("hidden");
     elLayout.classList.remove("hidden");
+    elAppHeader.classList.toggle("is-cjm", state.org === "cheonjamun");
+    if ($("btn-open-quiz")) {
+      const showQuizBtn = state.org !== "cheonjamun" && state.tab !== "mock" && state.tab !== "info";
+      $("btn-open-quiz").classList.toggle("hidden", !showQuizBtn);
+    }
     if (elOrgActivePill) {
       elOrgActivePill.textContent =
         state.org === "eomun"
@@ -1835,10 +1941,16 @@
           : "천자문 1,000자";
     }
     if (elHeaderLevelTabs) {
-      elHeaderLevelTabs.classList.toggle("hidden", state.org === "cheonjamun");
+      elHeaderLevelTabs.classList.remove("hidden");
     }
+    const isCjmOrg = state.org === "cheonjamun";
+    if ($("tab-info")) $("tab-info").classList.toggle("hidden", isCjmOrg);
+    if ($("tab-basics")) $("tab-basics").classList.toggle("hidden", isCjmOrg);
     if (elTabMock) {
       elTabMock.classList.toggle("hidden", state.org !== "eomun");
+    }
+    if (elGradeSelectWrap) {
+      elGradeSelectWrap.classList.toggle("hidden", isCjmOrg);
     }
     if (elOpenGradeMockBtn) {
       const showCta = state.org === "eomun" && state.tab === "exam" && MOCK_SUPPORTED_EOMUN.has(state.gradeSlug);
@@ -1926,6 +2038,7 @@
     if (state.examSchedules) {
       renderOrgScheduleCard("schedule-eomun", "한국어문회");
       renderOrgScheduleCard("schedule-daehan", "대한검정회");
+      if (typeof renderPersonalDashboardSchedule === "function") renderPersonalDashboardSchedule();
       return;
     }
     if (scheduleLoadingPromise) return scheduleLoadingPromise;
@@ -1954,6 +2067,7 @@
       }
       renderOrgScheduleCard("schedule-eomun", "한국어문회");
       renderOrgScheduleCard("schedule-daehan", "대한검정회");
+      if (typeof renderPersonalDashboardSchedule === "function") renderPersonalDashboardSchedule();
     })();
     return scheduleLoadingPromise;
   }
@@ -1994,6 +2108,8 @@
     VoiceEngine.stopPlayback();
     state.user = null;
     state.org = null;
+    state.myUsageRows = [];
+    state.usageLoadedFor = "";
     localStorage.removeItem(AUTH_KEY);
     sessionStorage.removeItem(AUTH_KEY);
     if (elLoginPw) elLoginPw.value = "";
@@ -2184,6 +2300,432 @@
 
   if ($("btn-landing-logout")) $("btn-landing-logout").addEventListener("click", logoutUser);
   if ($("btn-header-logout")) $("btn-header-logout").addEventListener("click", logoutUser);
+
+  // ---------------- PERSONAL GOAL & CUMULATIVE DASHBOARD ----------------
+  function getUserGoal() {
+    if (!state.user) return { org: "eomun", gradeSlug: "6" };
+    try {
+      const all = JSON.parse(localStorage.getItem(GOAL_STORAGE_KEY) || "{}");
+      const g = all[state.user.userId];
+      if (g && g.org) return g;
+    } catch {}
+    return { org: "eomun", gradeSlug: "6" };
+  }
+
+  function saveUserGoal(goal) {
+    if (!state.user) return;
+    try {
+      const all = JSON.parse(localStorage.getItem(GOAL_STORAGE_KEY) || "{}");
+      all[state.user.userId] = goal;
+      localStorage.setItem(GOAL_STORAGE_KEY, JSON.stringify(all));
+    } catch {}
+  }
+
+  function parseCsvRows(text) {
+    const rows = [];
+    let cur = [];
+    let val = "";
+    let inQuotes = false;
+    const clean = text.replace(/^\uFEFF/, "");
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      const next = clean[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') { val += '"'; i++; }
+        else if (ch === '"') inQuotes = false;
+        else val += ch;
+      } else {
+        if (ch === '"') inQuotes = true;
+        else if (ch === ",") { cur.push(val.trim()); val = ""; }
+        else if (ch === "\r" && next === "\n") { cur.push(val.trim()); rows.push(cur); cur = []; val = ""; i++; }
+        else if (ch === "\n" || ch === "\r") { cur.push(val.trim()); rows.push(cur); cur = []; val = ""; }
+        else val += ch;
+      }
+    }
+    if (val.length > 0 || cur.length > 0) { cur.push(val.trim()); rows.push(cur); }
+    return rows.filter((r) => r.some((c) => c !== ""));
+  }
+
+  function matchUsageOrg(rowOrg, targetOrgKey) {
+    const o = String(rowOrg || "").trim();
+    if (targetOrgKey === "eomun") return o === "한국어문회" || o === "어문회" || o.includes("어문회");
+    if (targetOrgKey === "daehan") return o === "대한검정회" || o.includes("대한");
+    if (targetOrgKey === "cheonjamun") return o === "천자문" || o.includes("천자문");
+    return false;
+  }
+
+  async function loadMyUsageFromSheet(force = false) {
+    if (!state.user || !state.user.userId) return;
+    const uid = state.user.userId;
+    if (!force && (state.usageLoadedFor === uid || state.usageLoading)) return;
+    state.usageLoading = true;
+    try {
+      const resp = await fetch(`${SHEET_USAGE_CSV_URL}&_t=${Date.now()}`);
+      if (!resp.ok) return;
+      const rows = parseCsvRows(await resp.text());
+      const parseNum = (v) => Number(String(v || "0").replace(/[^0-9.-]/g, "")) || 0;
+      state.myUsageRows = rows
+        .slice(1)
+        .map((cols) => ({
+          id: cols[0] || "",
+          nickname: cols[1] || "",
+          org: cols[2] || "",
+          grade: cols[3] || "",
+          day: cols[4] || "",
+          doneCount: parseNum(cols[5]),
+          totalCount: parseNum(cols[6]),
+          percent: parseNum(cols[7]),
+          quizCount: parseNum(cols[8]),
+          lastStudied: cols[9] || "",
+        }))
+        .filter((r) => r.id === uid);
+      state.usageLoadedFor = uid;
+    } catch {
+      // keep existing rows on network error
+    } finally {
+      state.usageLoading = false;
+      if (state.user && !state.org) {
+        renderPersonalDashboard();
+      }
+    }
+  }
+
+  function syncGoalDropdowns(goal) {
+    const orgSel = $("goal-org-select");
+    const gradeWrap = $("goal-grade-wrap");
+    const gradeSel = $("goal-grade-select");
+    if (!orgSel || !gradeSel) return;
+
+    orgSel.value = goal.org;
+    if (goal.org === "cheonjamun") {
+      if (gradeWrap) gradeWrap.classList.add("hidden");
+      return;
+    }
+    if (gradeWrap) gradeWrap.classList.remove("hidden");
+    const idxData = goal.org === "daehan" ? window.DAEHAN_INDEX : window.EOMUN_INDEX;
+    const grades = (idxData && idxData.grades) ? idxData.grades : [];
+    gradeSel.innerHTML = grades.map((g) => `<option value="${g.slug}">${g.label} (누적 ${g.totalChars}자+)</option>`).join("");
+    if (grades.some((g) => g.slug === goal.gradeSlug)) {
+      gradeSel.value = goal.gradeSlug;
+    } else if (grades.length > 0) {
+      gradeSel.value = grades[0].slug;
+      goal.gradeSlug = grades[0].slug;
+      saveUserGoal(goal);
+    }
+  }
+
+  function computeGoalProgress(goal) {
+    const myRows = state.myUsageRows || [];
+    if (goal.org === "cheonjamun") {
+      const cjmRows = myRows.filter((r) => matchUsageOrg(r.org, "cheonjamun"));
+      let doneUnits = 0;
+      let totalQuiz = 0;
+      let latestRow = null;
+      const unitMap = new Map();
+      cjmRows.forEach((r) => {
+        totalQuiz += r.quizCount;
+        if (!latestRow || r.lastStudied > latestRow.lastStudied) latestRow = r;
+        const m = String(r.day).match(/(\d+)/);
+        if (m) unitMap.set(Number(m[1]), r);
+      });
+      for (let u = 1; u <= 50; u++) {
+        const sheetDone = unitMap.get(u) && unitMap.get(u).percent >= 100;
+        if (sheetDone || state.completed.has(`cjm-unit-${u}`)) doneUnits++;
+      }
+      const totalChars = 1000;
+      const doneChars = doneUnits * 20;
+      const pct = Math.round((doneChars / totalChars) * 100);
+      const recentUnit = latestRow && String(latestRow.day).match(/(\d+)/) ? Number(String(latestRow.day).match(/(\d+)/)[1]) : 1;
+      return {
+        title: "천자문 1,000자 (1~50단원)",
+        totalChars,
+        doneChars,
+        pct,
+        totalQuiz,
+        recentLabel: latestRow ? `${latestRow.day} (${latestRow.percent}%)` : "1단원 (학습 전)",
+        latestAt: latestRow ? latestRow.lastStudied : "-",
+        resumeTarget: { org: "cheonjamun", gradeSlug: null, step: recentUnit },
+        gradesBreakdown: [],
+      };
+    }
+
+    const idxData = goal.org === "daehan" ? window.DAEHAN_INDEX : window.EOMUN_INDEX;
+    const grades = (idxData && idxData.grades) ? idxData.grades : [];
+    const targetIdx = grades.findIndex((g) => g.slug === goal.gradeSlug);
+    const scopeGrades = targetIdx >= 0 ? grades.slice(0, targetIdx + 1) : grades.slice(0, 1);
+    const targetGradeObj = scopeGrades[scopeGrades.length - 1] || { label: goal.gradeSlug };
+
+    let totalChars = 0;
+    let doneChars = 0;
+    let totalQuiz = 0;
+    let latestRow = null;
+    let latestGradeSlug = scopeGrades[0] ? scopeGrades[0].slug : "8";
+
+    const gradesBreakdown = scopeGrades.map((g) => {
+      totalChars += g.totalChars;
+      const gRows = myRows.filter((r) => matchUsageOrg(r.org, goal.org) && r.grade === g.label);
+      let gDone = 0;
+      let gQuiz = 0;
+      const dayDoneMap = new Map();
+
+      gRows.forEach((r) => {
+        gQuiz += r.quizCount;
+        if (r.day !== "전체") {
+          dayDoneMap.set(r.day, Math.max(dayDoneMap.get(r.day) || 0, r.doneCount));
+        }
+        if (!latestRow || r.lastStudied > latestRow.lastStudied) {
+          latestRow = r;
+          latestGradeSlug = g.slug;
+        }
+      });
+
+      const localDs = DATASETS[`${goal.org}-${g.slug}`];
+      if (localDs && localDs.steps) {
+        localDs.steps.forEach((st, idx) => {
+          const dayKey = `Day ${idx + 1}`;
+          const localDone = st.pairs.filter((p) => state.completed.has(p.id)).length;
+          dayDoneMap.set(dayKey, Math.max(dayDoneMap.get(dayKey) || 0, localDone));
+        });
+      }
+
+      dayDoneMap.forEach((cnt) => { gDone += cnt; });
+      gDone = Math.min(gDone, g.totalChars);
+      doneChars += gDone;
+      totalQuiz += gQuiz;
+
+      return {
+        slug: g.slug,
+        label: g.label,
+        totalChars: g.totalChars,
+        doneChars: gDone,
+        pct: g.totalChars > 0 ? Math.round((gDone / g.totalChars) * 100) : 0,
+        quizCount: gQuiz,
+      };
+    });
+
+    const pct = totalChars > 0 ? Math.round((doneChars / totalChars) * 100) : 0;
+    let recentStep = 1;
+    if (latestRow && latestRow.day) {
+      const m = String(latestRow.day).match(/(\d+)/);
+      if (m) recentStep = Number(m[1]);
+    }
+    const firstLabel = scopeGrades[0] ? scopeGrades[0].label : "";
+    const rangeLabel = scopeGrades.length > 1 ? `${firstLabel} ~ ${targetGradeObj.label}` : targetGradeObj.label;
+
+    return {
+      title: `${idxData.orgName} ${targetGradeObj.label} 목표 (${rangeLabel})`,
+      totalChars,
+      doneChars,
+      pct,
+      totalQuiz,
+      recentLabel: latestRow ? `${latestRow.grade} ${latestRow.day} (${latestRow.percent}%)` : `${firstLabel} Day 1 (학습 전)`,
+      latestAt: latestRow ? latestRow.lastStudied : "-",
+      resumeTarget: { org: goal.org, gradeSlug: latestGradeSlug, step: recentStep },
+      recentGradeSlug: latestRow ? latestGradeSlug : null,
+      gradesBreakdown,
+    };
+  }
+
+  function renderPersonalDashboard() {
+    if (!state.user) return;
+    loadMyUsageFromSheet(false);
+
+    const goal = getUserGoal();
+    syncGoalDropdowns(goal);
+
+    const pdGreeting = $("pd-greeting");
+    const pdSummary = $("pd-summary");
+    const pdBreakdown = $("pd-grade-breakdown");
+    if (!pdSummary || !pdBreakdown) return;
+
+    const nick = state.user.nickname && state.user.nickname !== state.user.userId
+      ? state.user.nickname
+      : state.user.userId;
+    if (pdGreeting) {
+      pdGreeting.textContent = `${nick}님의 학습 대시보드`;
+    }
+
+    const info = computeGoalProgress(goal);
+    const startBtn = $("btn-start-goal-study");
+    if (startBtn) {
+      startBtn.dataset.org = info.resumeTarget.org;
+      startBtn.dataset.grade = info.resumeTarget.gradeSlug || "";
+      startBtn.dataset.step = String(info.resumeTarget.step || 1);
+    }
+
+    pdSummary.innerHTML = `
+      <div class="pd-stat-card highlight">
+        <div class="pd-stat-lbl">목표 총범위 누적 진도</div>
+        <div class="pd-stat-val">${info.pct}% (${info.doneChars} / ${info.totalChars}자)</div>
+        <div class="pd-bar-bg" style="background:#343a40;"><div class="pd-bar-fill" style="width:${Math.min(100, info.pct)}%;background:#3fb950;"></div></div>
+        <div class="pd-stat-sub">${escapeHtml(info.title)}</div>
+      </div>
+      <div class="pd-stat-card">
+        <div class="pd-stat-lbl">가장 최근 학습 위치</div>
+        <div class="pd-stat-val" style="font-size:1.05rem;">${escapeHtml(info.recentLabel)}</div>
+      </div>
+      <div class="pd-stat-card">
+        <div class="pd-stat-lbl">목표 범위 퀴즈 풀이</div>
+        <div class="pd-stat-val">${info.totalQuiz}회</div>
+      </div>
+      <div class="pd-stat-card">
+        <div class="pd-stat-lbl">최근 학습일시</div>
+        <div class="pd-stat-val" style="font-size:0.95rem;">${escapeHtml(info.latestAt)}</div>
+      </div>
+    `;
+
+    renderPersonalDashboardSchedule();
+
+    if (info.gradesBreakdown.length === 0) {
+      pdBreakdown.innerHTML = "";
+    } else {
+      pdBreakdown.innerHTML = info.gradesBreakdown.map((g) => `
+        <div class="pd-grade-chip ${g.slug === info.recentGradeSlug ? "is-recent" : ""}" data-jump-org="${goal.org}" data-jump-grade="${g.slug}">
+          <div class="pd-gc-top">
+            <span>${escapeHtml(g.label)}</span>
+            <span>${g.pct}%</span>
+          </div>
+          <div class="pd-bar-bg"><div class="pd-bar-fill" style="width:${Math.min(100, g.pct)}%"></div></div>
+          <div class="pd-gc-meta">
+            <span>${g.doneChars}/${g.totalChars}자</span>
+            <span>퀴즈 ${g.quizCount}회</span>
+          </div>
+        </div>
+      `).join("");
+
+      pdBreakdown.querySelectorAll("[data-jump-grade]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          startStudyAt(chip.dataset.jumpOrg, chip.dataset.jumpGrade, 1);
+        });
+      });
+    }
+  }
+
+  function renderPersonalDashboardSchedule() {
+    const box = $("pd-schedule-box");
+    if (!box) return;
+    const goal = getUserGoal();
+    if (goal.org === "cheonjamun") {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    const orgLabel = goal.org === "daehan" ? "대한검정회" : "한국어문회";
+    box.classList.remove("hidden");
+    if (!state.examSchedules) {
+      box.innerHTML = `<div class="pd-schedule-title">${orgLabel} 검정시험 일정 안내</div><div style="font-size:0.85rem;color:var(--ink-muted);margin-top:6px;">시험 일정을 불러오는 중...</div>`;
+      return;
+    }
+
+    const allRows = (state.examSchedules || [])
+      .filter((r) => r.org.includes(orgLabel))
+      .map((r) => ({ ...r, dday: diffDaysFromToday(parseYmdLocal(r.examDate)) }))
+      .sort((a, b) => a.examDate.localeCompare(b.examDate));
+
+    if (!allRows.length) {
+      box.innerHTML = `<div class="pd-schedule-title">${orgLabel} 검정시험 일정 안내</div><div style="font-size:0.84rem;color:var(--ink-muted);margin-top:6px;">등록된 시험 일정이 없습니다.</div>`;
+      return;
+    }
+
+    const upcoming = allRows.filter((r) => r.dday !== null && r.dday >= 0);
+    const ordered = upcoming.length ? [...upcoming, ...allRows.filter((r) => r.dday === null || r.dday < 0)] : allRows;
+    const showAll = Boolean(state.scheduleShowAll);
+    const visibleRows = showAll ? ordered : ordered.slice(0, 2);
+    const hasMore = ordered.length > 2;
+
+    const cardsHtml = visibleRows.map((row) => {
+      const ddayText =
+        row.dday > 0 ? `시험일 D-${row.dday}` : row.dday === 0 ? "시험일 D-Day" : "시험 종료";
+      const regSt = getRegStatusText(row.reg);
+      return `
+        <div class="dday-hero" style="margin-bottom:0;">
+          <div class="dday-top">
+            <span class="reg-status-pill ${regSt.openNow ? "open-now" : ""}">${escapeHtml(regSt.text)}</span>
+            <span class="dday-pill">${escapeHtml(ddayText)}</span>
+          </div>
+          <div class="dday-dates">
+            <div><strong>구분:</strong> ${escapeHtml(row.kind)} · <strong>시험일:</strong> ${escapeHtml(row.examDate)}</div>
+            <div><strong>원서접수:</strong> ${escapeHtml(row.reg)}</div>
+            <div><strong>발표일:</strong> ${escapeHtml(row.resultDate)}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    box.innerHTML = `
+      <div class="pd-schedule-head">
+        <div class="pd-schedule-title">${orgLabel} 검정시험 일정 안내 (총 ${ordered.length}건)</div>
+        ${hasMore ? `<button type="button" id="btn-toggle-schedule-all" class="pd-schedule-toggle">${showAll ? "2개만 보기" : "전체보기"}</button>` : ""}
+      </div>
+      <div class="pd-schedule-grid">${cardsHtml}</div>
+      <div class="pd-schedule-note">※ 참고로 현재 발표된 모든 시험일정입니다.</div>
+    `;
+
+    const toggleBtn = $("btn-toggle-schedule-all");
+    if (toggleBtn) {
+      toggleBtn.addEventListener("click", () => {
+        state.scheduleShowAll = !state.scheduleShowAll;
+        renderPersonalDashboardSchedule();
+      });
+    }
+  }
+
+  async function startStudyAt(orgKey, gradeSlug, stepOrUnit = 1) {
+    state.org = orgKey;
+    state.searchQuery = "";
+    elSearchInput.value = "";
+    elSearchClear.classList.add("hidden");
+
+    if (orgKey === "cheonjamun") {
+      state.tab = "cheonjamun";
+      state.cjmUnit = Math.max(1, Math.min(50, Number(stepOrUnit) || 1));
+      document.querySelectorAll('#quiz-scope option[value="grade-all"], #dict-scope option[value="grade-all"]').forEach((opt) => {
+        opt.hidden = true;
+      });
+      renderAll();
+      return;
+    }
+
+    document.querySelectorAll('#quiz-scope option[value="grade-all"], #dict-scope option[value="grade-all"]').forEach((opt) => {
+      opt.hidden = false;
+    });
+    state.tab = "exam";
+    state.gradeSlug = gradeSlug || "6";
+    state.step = Math.max(1, Number(stepOrUnit) || 1);
+    syncGradeSelectOptions();
+    renderAll();
+    await ensureExamBundle(orgKey, state.gradeSlug);
+    if (state.org === orgKey && state.tab === "exam") {
+      renderAll();
+    }
+  }
+
+  if ($("goal-org-select")) {
+    $("goal-org-select").addEventListener("change", (e) => {
+      const nextOrg = e.target.value;
+      state.scheduleShowAll = false;
+      const idxData = nextOrg === "daehan" ? window.DAEHAN_INDEX : window.EOMUN_INDEX;
+      const defaultSlug = nextOrg === "cheonjamun" ? "" : (idxData && idxData.grades.some((g) => g.slug === "6") ? "6" : (idxData && idxData.grades[0] ? idxData.grades[0].slug : "8"));
+      saveUserGoal({ org: nextOrg, gradeSlug: defaultSlug });
+      renderPersonalDashboard();
+    });
+  }
+
+  if ($("goal-grade-select")) {
+    $("goal-grade-select").addEventListener("change", (e) => {
+      const goal = getUserGoal();
+      goal.gradeSlug = e.target.value;
+      saveUserGoal(goal);
+      renderPersonalDashboard();
+    });
+  }
+
+  if ($("btn-start-goal-study")) {
+    $("btn-start-goal-study").addEventListener("click", (e) => {
+      const btn = e.currentTarget;
+      startStudyAt(btn.dataset.org || "eomun", btn.dataset.grade || "8", Number(btn.dataset.step) || 1);
+    });
+  }
 
   // ---------------- HEADER, ORG & NAV EVENTS ----------------
   async function enterOrganization(orgKey) {
@@ -2412,7 +2954,7 @@
   });
 
   $("btn-cjm-dictation").addEventListener("click", () => {
-    openQuizModal("dictation", "day");
+    openQuizModal("choice", "day");
   });
 
   // Delegated card stage events
@@ -2773,6 +3315,8 @@
   function renderChoiceQuestion() {
     if (!quizState) return;
     if (quizState.idx >= quizState.questions.length) {
+      const qScope = $("quiz-scope") ? $("quiz-scope").value : "day";
+      syncUsageToSheet(1, qScope);
       elQuizStage.innerHTML = `
         <div class="quiz-question-box">
           <div class="quiz-progress">객관식 퀴즈 완료!</div>
@@ -2855,6 +3399,8 @@
   function renderDictationQuestion() {
     if (!dictState) return;
     if (dictState.idx >= dictState.items.length) {
+      const dScope = $("dict-scope") ? $("dict-scope").value : "day";
+      syncUsageToSheet(1, dScope);
       const wrongCount = dictState.wrongItems.length;
       elQuizStage.innerHTML = `
         <div class="dict-box">
@@ -3072,9 +3618,11 @@
   }
 
   function openQuizModal(mode = "choice", scope = null) {
-    elQuizOverlay.classList.remove("hidden");
-    const fallbackScope = scope || (state.tab === "basics" || state.tab === "info" ? "grade-all" : "day");
-    setQuizMode(mode, fallbackScope);
+    runWithRewardedAd("퀴즈 문제풀기", () => {
+      elQuizOverlay.classList.remove("hidden");
+      const fallbackScope = scope || (state.tab === "basics" || state.tab === "info" ? "grade-all" : "day");
+      setQuizMode(mode, fallbackScope);
+    });
   }
 
   if ($("btn-open-quiz")) {
@@ -3681,8 +4229,10 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
     $("btn-mock-print").addEventListener("click", () => {
-      buildMockPrintSheet();
-      setTimeout(() => window.print(), 80);
+      runWithRewardedAd("모의고사 인쇄", () => {
+        buildMockPrintSheet();
+        setTimeout(() => window.print(), 80);
+      });
     });
 
     elCardsContainer.querySelectorAll("[data-mock-qid]").forEach((inp) => {
@@ -3723,8 +4273,10 @@
   // ---------------- PRINT / PDF WORKBOOK (1 CHAR PER CARD, 10 PRACTICE BOXES) ----------------
   $("btn-open-print").addEventListener("click", () => {
     if (state.tab === "mock") {
-      buildMockPrintSheet();
-      setTimeout(() => window.print(), 80);
+      runWithRewardedAd("모의고사 인쇄", () => {
+        buildMockPrintSheet();
+        setTimeout(() => window.print(), 80);
+      });
       return;
     }
     const isCjm = state.tab === "cheonjamun";
@@ -3891,15 +4443,109 @@
   }
 
   $("btn-execute-print").addEventListener("click", async () => {
-    if (state.tab !== "cheonjamun" && state.org) {
-      await ensureExamBundle(state.org, state.gradeSlug);
-    }
-    buildPrintWorkbook();
-    elPrintOverlay.classList.add("hidden");
-    setTimeout(() => window.print(), 80);
+    runWithRewardedAd("워크북 인쇄", async () => {
+      if (state.tab !== "cheonjamun" && state.org) {
+        await ensureExamBundle(state.org, state.gradeSlug);
+      }
+      buildPrintWorkbook();
+      elPrintOverlay.classList.add("hidden");
+      setTimeout(() => window.print(), 80);
+    });
   });
 
-  // Android Capacitor Native Bridge (Back button + AdMob Banner)
+  // Android Capacitor Native Bridge (Back button + AdMob Banner & Rewarded Video)
+  const ADMOB_BANNER_ID = "ca-app-pub-3940256099942544/6300978111"; // Test Banner ID
+  const ADMOB_REWARDED_ID = "ca-app-pub-3940256099942544/5224354917"; // Test Rewarded Video ID
+  const ADMOB_IS_TESTING = true;
+
+  let rewardedAdReady = false;
+  let rewardedAdLoading = false;
+  let adGateBusy = false;
+
+  function isNativeAdMobAvailable() {
+    const cap = window.Capacitor;
+    return Boolean(cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.AdMob);
+  }
+
+  function showAdToast(message) {
+    let toast = document.getElementById("ad-status-toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "ad-status-toast";
+      toast.style.cssText =
+        "position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:rgba(15,23,42,0.92);" +
+        "color:#fff;padding:10px 18px;border-radius:9999px;font-size:13px;font-weight:600;z-index:9999;" +
+        "box-shadow:0 8px 24px rgba(0,0,0,0.25);pointer-events:none;transition:opacity 0.2s;";
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.style.opacity = "1";
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => {
+      toast.style.opacity = "0";
+    }, 2600);
+  }
+
+  async function prepareRewardedAd() {
+    if (!isNativeAdMobAvailable() || rewardedAdReady || rewardedAdLoading) return false;
+    rewardedAdLoading = true;
+    try {
+      await window.Capacitor.Plugins.AdMob.prepareRewardVideoAd({
+        adId: ADMOB_REWARDED_ID,
+        isTesting: ADMOB_IS_TESTING,
+      });
+      rewardedAdReady = true;
+      return true;
+    } catch {
+      rewardedAdReady = false;
+      return false;
+    } finally {
+      rewardedAdLoading = false;
+    }
+  }
+
+  async function runWithRewardedAd(featureLabel, onGranted) {
+    if (!isNativeAdMobAvailable()) {
+      onGranted();
+      return;
+    }
+    if (adGateBusy) return;
+    adGateBusy = true;
+
+    const AdMob = window.Capacitor.Plugins.AdMob;
+    try {
+      if (!rewardedAdReady) {
+        showAdToast(`${featureLabel} · 동영상 광고를 불러오는 중...`);
+        const loaded = await prepareRewardedAd();
+        if (!loaded) {
+          // 광고 로드 실패(오프라인/재고 없음) 시 학습 흐름을 막지 않고 진행
+          onGranted();
+          return;
+        }
+      }
+
+      rewardedAdReady = false;
+      const rewardItem = await AdMob.showRewardVideoAd();
+      if (rewardItem && (rewardItem.amount > 0 || rewardItem.type)) {
+        onGranted();
+      } else {
+        showAdToast("동영상 광고 시청을 완료해야 이용할 수 있습니다.");
+      }
+    } catch (err) {
+      // 사용자가 광고를 중간에 닫은 경우와 로드 오류 구분
+      const msg = String((err && err.message) || err || "");
+      if (msg.toLowerCase().includes("dismiss") || msg.toLowerCase().includes("cancel")) {
+        showAdToast("동영상 광고 시청을 완료해야 이용할 수 있습니다.");
+      } else {
+        onGranted();
+      }
+    } finally {
+      adGateBusy = false;
+      // 다음 사용을 위해 백그라운드에서 광고 미리 로드
+      prepareRewardedAd();
+    }
+  }
+
   async function initAndroidNative() {
     const cap = window.Capacitor;
     if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) return;
@@ -3928,15 +4574,16 @@
 
     if (plugins.AdMob) {
       try {
-        await plugins.AdMob.initialize({ initializeForTesting: true });
+        await plugins.AdMob.initialize({ initializeForTesting: ADMOB_IS_TESTING });
         await plugins.AdMob.showBanner({
-          adId: "ca-app-pub-3940256099942544/6300978111",
+          adId: ADMOB_BANNER_ID,
           adSize: "ADAPTIVE_BANNER",
           position: "BOTTOM_CENTER",
           margin: 0,
-          isTesting: true,
+          isTesting: ADMOB_IS_TESTING,
         });
         document.body.style.paddingBottom = "64px";
+        prepareRewardedAd();
       } catch {}
     }
   }
