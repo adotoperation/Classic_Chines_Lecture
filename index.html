@@ -192,11 +192,11 @@
         </div>
       </section>
 
-      <!-- Cheonjamun 20-char Memorization Audio & Mask Bar -->
+      <!-- Unified 1-Row Study Control Bar (듣기 · 정지 · 반복 · 배속 · 퀴즈 · 워크북 인쇄 · 모두 보기 · 훈·음 가리기 · 한자 가리기) -->
       <section id="cjm-audio-bar" class="cjm-audio-bar hidden">
-        <div class="cjm-audio-controls">
-          <button id="btn-cjm-play-all" class="btn btn-primary">🔊 20자 암기 음성 듣기</button>
-          <button id="btn-cjm-stop" class="btn btn-secondary" disabled>⏹ 정지</button>
+        <div class="unified-control-row">
+          <button id="btn-cjm-play-all" class="btn btn-primary btn-sm">🔊 전체 듣기</button>
+          <button id="btn-cjm-stop" class="btn btn-secondary btn-sm" disabled>⏹ 정지</button>
           <label class="toggle-pill">
             <input type="checkbox" id="toggle-cjm-loop" />
             <span>🔁 반복</span>
@@ -209,9 +209,8 @@
               <option value="1.2">1.2x</option>
             </select>
           </div>
-        </div>
-        <div class="cjm-memorize-controls">
           <button id="btn-cjm-dictation" class="btn btn-outline-sm">📝 퀴즈</button>
+          <button id="btn-unified-print" class="btn btn-outline-sm">🖨️ 워크북 인쇄</button>
           <div class="mask-segmented" role="group" aria-label="암기 가리기">
             <button class="mask-btn active" data-mask="none">모두 보기</button>
             <button class="mask-btn" data-mask="hide-huneum">훈·음 가리기</button>

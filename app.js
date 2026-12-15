@@ -463,7 +463,10 @@
       document.querySelectorAll(".pair-card.speaking").forEach((el) => el.classList.remove("speaking"));
       const btnPlay = $("btn-cjm-play-all");
       const btnStop = $("btn-cjm-stop");
-      if (btnPlay) btnPlay.disabled = false;
+      if (btnPlay) {
+        btnPlay.disabled = false;
+        btnPlay.textContent = state.tab === "cheonjamun" ? "🔊 20자 암기 음성 듣기" : "🔊 전체 듣기";
+      }
       if (btnStop) btnStop.disabled = true;
       const btnStudyPlay = $("btn-study-play-all");
       const btnStudyStop = $("btn-study-stop");
@@ -1605,33 +1608,36 @@
     VoiceEngine.stopPlayback();
     VoiceEngine.cjmPlaying = true;
     const myToken = VoiceEngine.cjmCancelToken;
-    const btnPlay = $("btn-study-play-all");
-    const btnStop = $("btn-study-stop");
+    const rate = Number($("select-cjm-rate").value) || 1;
+    const btnPlay = $("btn-cjm-play-all");
+    const btnStop = $("btn-cjm-stop");
     if (btnPlay) btnPlay.disabled = true;
     if (btnStop) btnStop.disabled = false;
 
     const pairs = stepObj.pairs;
-    for (let i = 0; i < pairs.length; i++) {
-      if (myToken !== VoiceEngine.cjmCancelToken) return;
-      const p = pairs[i];
-      const chObj = p.chars && p.chars[0];
-      if (!chObj) continue;
+    do {
+      for (let i = 0; i < pairs.length; i++) {
+        if (myToken !== VoiceEngine.cjmCancelToken) return;
+        const p = pairs[i];
+        const chObj = p.chars && p.chars[0];
+        if (!chObj) continue;
 
-      document.querySelectorAll(".pair-card.speaking").forEach((el) => el.classList.remove("speaking"));
-      const card = document.querySelector(`.pair-card[data-pair-id="${p.id}"]`);
-      if (card) {
-        card.classList.add("speaking");
-        card.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
+        document.querySelectorAll(".pair-card.speaking").forEach((el) => el.classList.remove("speaking"));
+        const card = document.querySelector(`.pair-card[data-pair-id="${p.id}"]`);
+        if (card) {
+          card.classList.add("speaking");
+          card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
 
-      const ttsText = `${chObj.hun} ${chObj.eum}`.trim();
-      if (btnPlay) {
-        btnPlay.textContent = `🔊 ${i + 1}/${pairs.length} (${chObj.hanja})`;
+        const ttsText = `${chObj.hun} ${chObj.eum}`.trim();
+        if (btnPlay) {
+          btnPlay.textContent = `🔊 ${i + 1}/${pairs.length} (${chObj.hanja})`;
+        }
+        await VoiceEngine.speak(ttsText, "single", rate);
+        if (myToken !== VoiceEngine.cjmCancelToken) return;
+        await waitMs(Math.round(250 / rate));
       }
-      await VoiceEngine.speak(ttsText, "single", 1);
-      if (myToken !== VoiceEngine.cjmCancelToken) return;
-      await waitMs(250);
-    }
+    } while ($("toggle-cjm-loop").checked && myToken === VoiceEngine.cjmCancelToken);
 
     if (myToken === VoiceEngine.cjmCancelToken) {
       VoiceEngine.stopPlayback();
@@ -1811,12 +1817,19 @@
       return;
     }
 
+    elCardsContainer.classList.remove("mask-hide-huneum", "mask-hide-hanja");
+    if ($("stage-banner")) $("stage-banner").classList.remove("hidden");
+
     if (state.tab === "cheonjamun") {
-      if ($("stage-banner")) $("stage-banner").classList.remove("is-sticky");
-      if ($("btn-study-play-all")) $("btn-study-play-all").classList.add("hidden");
-      if ($("btn-study-stop")) $("btn-study-stop").classList.add("hidden");
+      if ($("stage-banner")) {
+        $("stage-banner").classList.remove("is-sticky");
+        $("stage-banner").classList.add("hidden");
+      }
       if (elStageBannerLeft) elStageBannerLeft.classList.add("hidden");
       elCjmAudioBar.classList.remove("hidden");
+      if ($("btn-cjm-play-all") && !VoiceEngine.cjmPlaying) {
+        $("btn-cjm-play-all").textContent = "🔊 20자 암기 음성 듣기";
+      }
       if (elMarkDay) elMarkDay.classList.remove("hidden");
       elPagination.classList.remove("hidden");
 
@@ -1855,9 +1868,16 @@
 
     if (elMarkDay) elMarkDay.classList.remove("hidden");
     elPagination.classList.remove("hidden");
-    if ($("stage-banner")) $("stage-banner").classList.add("is-sticky");
-    if ($("btn-study-play-all")) $("btn-study-play-all").classList.remove("hidden");
-    if ($("btn-study-stop")) $("btn-study-stop").classList.remove("hidden");
+    if ($("stage-banner")) {
+      $("stage-banner").classList.remove("is-sticky");
+      $("stage-banner").classList.add("hidden");
+    }
+    elCjmAudioBar.classList.remove("hidden");
+    if ($("btn-cjm-play-all") && !VoiceEngine.cjmPlaying) {
+      $("btn-cjm-play-all").textContent = "🔊 전체 듣기";
+    }
+    if (state.cjmMask === "hide-huneum") elCardsContainer.classList.add("mask-hide-huneum");
+    else if (state.cjmMask === "hide-hanja") elCardsContainer.classList.add("mask-hide-hanja");
     if (elStageBannerLeft) elStageBannerLeft.classList.add("hidden");
     if (state.step > ds.meta.totalSteps) state.step = 1;
     const stepObj = ds.steps[state.step - 1];
@@ -2935,9 +2955,17 @@
     state.animSpeed = elSelectSpeed.value;
   });
 
-  // Cheonjamun audio bar controls
-  $("btn-cjm-play-all").addEventListener("click", playCheonjamun20Sequence);
+  // Unified study audio & mask bar controls
+  $("btn-cjm-play-all").addEventListener("click", () => {
+    if (state.tab === "cheonjamun") playCheonjamun20Sequence();
+    else playStudyStepSequence();
+  });
   $("btn-cjm-stop").addEventListener("click", () => VoiceEngine.stopPlayback());
+  if ($("btn-unified-print")) {
+    $("btn-unified-print").addEventListener("click", () => {
+      if ($("btn-open-print")) $("btn-open-print").click();
+    });
+  }
   if ($("btn-study-play-all")) {
     $("btn-study-play-all").addEventListener("click", playStudyStepSequence);
   }

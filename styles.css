@@ -2629,3 +2629,29 @@ html[data-theme="dark"] .header-filter-row .grade-select-wrap {
   background: #1d232d;
   border-color: var(--border-strong);
 }
+
+/* Unified 1-Row Study Control Grid */
+.unified-control-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+.unified-control-row > * {
+  white-space: nowrap;
+}
+.cards-container.mask-hide-huneum .pair-reading {
+  color: transparent;
+  background: var(--border);
+  border-radius: 6px;
+  user-select: none;
+}
+.cards-container.mask-hide-hanja .pair-hanja,
+.cards-container.mask-hide-hanja .glyph-svg-holder {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
