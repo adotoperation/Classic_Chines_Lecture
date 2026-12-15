@@ -1021,11 +1021,11 @@
     const fanSectionHtml = hasStrokes
       ? `
         <div class="fanning-section">
-          <div class="fanning-title">
-            <span>단계별 획순도 (먹색: 이전 획 · 주홍: 현재 획)</span>
-            <span>총 ${totalStrokes}획</span>
-          </div>
-          <div class="fanning-strip">${fanSteps.join("")}</div>
+          <button type="button" class="fanning-toggle-btn" aria-expanded="false">
+            <span>단계별 획순도<br><small>(먹색: 이전 획 · 주홍: 현재 획)</small></span>
+            <span class="fanning-toggle-right">총 ${totalStrokes}획 <span class="fanning-toggle-arrow">▾ 펼치기</span></span>
+          </button>
+          <div class="fanning-strip hidden">${fanSteps.join("")}</div>
         </div>
       `
       : `
@@ -1079,22 +1079,22 @@
     return `
       <article class="pair-card ${isDone ? "done" : ""}" data-pair-id="${pair.id}">
         <header class="pair-card-header">
-          <div class="pair-header-left">
+          <div class="pair-header-top">
             <div class="pair-word-group">
               <span class="pair-hanja">${escapeHtml(chObj.hanja)}</span>
               <span class="pair-reading">${escapeHtml(chObj.hun)} ${escapeHtml(chObj.eum)}</span>
             </div>
-            <div class="pair-badges">
-              <span class="badge">${escapeHtml(orgLabel ? `${orgLabel} ${levelLabel}` : levelLabel)} Day ${stepNum} · #${String(pair.seq).padStart(3, "0")}</span>
-              ${fmtBadge}
-              ${writeSubBadge}
-              ${pastBadge}
-            </div>
+            <button class="btn-done ${isDone ? "checked" : ""}" data-toggle-done="${pair.id}">
+              ${isDone ? "✓ 학습 완료" : "완료 체크"}
+            </button>
+          </div>
+          <div class="pair-badges">
+            <span class="badge">${escapeHtml(orgLabel ? `${orgLabel} ${levelLabel}` : levelLabel)} Day ${stepNum} · #${String(pair.seq).padStart(3, "0")}</span>
+            ${fmtBadge}
+            ${writeSubBadge}
+            ${pastBadge}
           </div>
           <div class="pair-meaning">부수 <strong>${escapeHtml(chObj.radical)}</strong> (${escapeHtml(chObj.radicalName || chObj.radical)}) · 총 <strong>${chObj.strokeCount || "-"}획</strong></div>
-          <button class="btn-done ${isDone ? "checked" : ""}" data-toggle-done="${pair.id}">
-            ${isDone ? "✓ 학습 완료" : "완료 체크"}
-          </button>
         </header>
         <div class="char-grid single-col">
           ${renderCharPanelHtml(chObj, levelKey, nextUid("box"))}
@@ -1556,7 +1556,7 @@
     VoiceEngine.stopPlayback();
     VoiceEngine.cjmPlaying = true;
     const myToken = VoiceEngine.cjmCancelToken;
-    const rate = Number($("select-cjm-rate").value) || 1;
+    const rate = Number(VoiceEngine.prefs.rate) || 1;
     const btnPlay = $("btn-cjm-play-all");
     const btnStop = $("btn-cjm-stop");
     btnPlay.disabled = true;
@@ -1608,7 +1608,7 @@
     VoiceEngine.stopPlayback();
     VoiceEngine.cjmPlaying = true;
     const myToken = VoiceEngine.cjmCancelToken;
-    const rate = Number($("select-cjm-rate").value) || 1;
+    const rate = Number(VoiceEngine.prefs.rate) || 1;
     const btnPlay = $("btn-cjm-play-all");
     const btnStop = $("btn-cjm-stop");
     if (btnPlay) btnPlay.disabled = true;
@@ -2576,19 +2576,15 @@
     pdSummary.innerHTML = `
       <div class="pd-stat-card highlight">
         <div class="pd-stat-lbl">목표 총범위 누적 진도</div>
-        <div class="pd-stat-val">${info.pct}% (${info.doneChars} / ${info.totalChars}자)</div>
+        <div class="pd-stat-val">${info.pct}%<span class="pd-stat-count">(${info.doneChars} / ${info.totalChars}자)</span></div>
         <div class="pd-bar-bg" style="background:#343a40;"><div class="pd-bar-fill" style="width:${Math.min(100, info.pct)}%;background:#3fb950;"></div></div>
-        <div class="pd-stat-sub">${escapeHtml(info.title)}</div>
+        <div class="pd-stat-sub">${escapeHtml(info.title).replace(" (", "<br>(")}</div>
       </div>
       <div class="pd-stat-card">
         <div class="pd-stat-lbl">가장 최근 학습 위치</div>
         <div class="pd-stat-val" style="font-size:1.05rem;">${escapeHtml(info.recentLabel)}</div>
       </div>
-      <div class="pd-stat-card">
-        <div class="pd-stat-lbl">목표 범위 퀴즈 풀이</div>
-        <div class="pd-stat-val">${info.totalQuiz}회</div>
-      </div>
-      <div class="pd-stat-card">
+      <div class="pd-stat-card pd-stat-card-wide">
         <div class="pd-stat-lbl">최근 학습일시</div>
         <div class="pd-stat-val" style="font-size:0.95rem;">${escapeHtml(info.latestAt)}</div>
       </div>
@@ -2973,13 +2969,23 @@
     $("btn-study-stop").addEventListener("click", () => VoiceEngine.stopPlayback());
   }
 
-  document.querySelectorAll(".mask-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.cjmMask = btn.dataset.mask;
-      document.querySelectorAll(".mask-btn").forEach((b) => b.classList.toggle("active", b === btn));
+  if ($("btn-mask-cycle")) {
+    const MASK_MODES = [
+      { mode: "none", label: "👁️ 모두 보기" },
+      { mode: "hide-huneum", label: "🙈 훈·음 가리기" },
+      { mode: "hide-hanja", label: "🙈 한자 가리기" },
+    ];
+    $("btn-mask-cycle").addEventListener("click", () => {
+      const idx = MASK_MODES.findIndex((m) => m.mode === state.cjmMask);
+      const next = MASK_MODES[(idx + 1) % MASK_MODES.length];
+      state.cjmMask = next.mode;
+      const btn = $("btn-mask-cycle");
+      btn.dataset.mask = next.mode;
+      btn.textContent = next.label;
+      btn.classList.toggle("is-masked", next.mode !== "none");
       renderMainStage();
     });
-  });
+  }
 
   $("btn-cjm-dictation").addEventListener("click", () => {
     openQuizModal("choice", "day");
@@ -3037,8 +3043,21 @@
 
     const speakVerseBtn = e.target.closest(".btn-speak-verse");
     if (speakVerseBtn) {
-      const rate = Number($("select-cjm-rate").value) || 1;
+      const rate = Number(VoiceEngine.prefs.rate) || 1;
       VoiceEngine.speak(speakVerseBtn.dataset.tts, "cheonjamun", rate);
+      return;
+    }
+
+    const fanSectionToggle = e.target.closest(".fanning-toggle-btn");
+    if (fanSectionToggle) {
+      const section = fanSectionToggle.closest(".fanning-section");
+      const strip = section ? section.querySelector(".fanning-strip") : null;
+      if (strip) {
+        const isCollapsed = strip.classList.toggle("hidden");
+        fanSectionToggle.setAttribute("aria-expanded", String(!isCollapsed));
+        const arrow = fanSectionToggle.querySelector(".fanning-toggle-arrow");
+        if (arrow) arrow.textContent = isCollapsed ? "▾ 펼치기" : "▴ 접기";
+      }
       return;
     }
 

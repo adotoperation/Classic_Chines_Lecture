@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>한자검정준비 · 한국어문회 · 대한검정회 급수별 학습 교재</title>
+  <title>한자검정시험완벽대비 · 한국어문회 · 대한검정회 급수별 학습 교재</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@500;700;900&display=swap" rel="stylesheet" />
@@ -13,7 +13,7 @@
   <!-- Login Screen -->
   <section id="login-screen" class="login-screen no-print" aria-label="로그인">
     <div class="login-card">
-      <div class="login-seal-lg">漢字能力檢定</div>
+      <div class="login-seal-lg">한자 검정 시험 완벽 대비</div>
 
       <form id="login-form" class="login-form">
         <label class="login-field">
@@ -81,7 +81,7 @@
       <button id="btn-landing-logout" type="button" class="btn-outline-sm">로그아웃</button>
     </div>
     <div class="org-landing-inner">
-      <div class="org-landing-seal org-landing-seal-lg">漢字能力檢定</div>
+      <div class="org-landing-seal org-landing-seal-lg">한자 검정 시험 완벽 대비</div>
 
       <!-- Personal Study Dashboard & Goal Setting -->
       <section id="personal-dashboard" class="personal-dashboard" aria-label="나의 학습 대시보드">
@@ -119,9 +119,9 @@
     <div class="header-inner">
       <div class="header-top-row">
         <div class="brand">
-          <div class="brand-seal" aria-hidden="true">檢定</div>
+          <div class="brand-seal" aria-hidden="true">검정</div>
           <div class="brand-text">
-            <h1>한자검정준비</h1>
+            <h1>한자검정시험완벽대비</h1>
             <span id="org-active-pill" class="org-active-pill">한국어문회</span>
           </div>
         </div>
@@ -192,7 +192,7 @@
         </div>
       </section>
 
-      <!-- Unified 1-Row Study Control Bar (듣기 · 정지 · 반복 · 배속 · 퀴즈 · 워크북 인쇄 · 모두 보기 · 훈·음 가리기 · 한자 가리기) -->
+      <!-- Unified 2-Row (3x2) Study Control Bar -->
       <section id="cjm-audio-bar" class="cjm-audio-bar hidden">
         <div class="unified-control-row">
           <button id="btn-cjm-play-all" class="btn btn-primary btn-sm">🔊 전체 듣기</button>
@@ -201,21 +201,9 @@
             <input type="checkbox" id="toggle-cjm-loop" />
             <span>🔁 반복</span>
           </label>
-          <div class="speed-control">
-            <span>배속</span>
-            <select id="select-cjm-rate" aria-label="음성 배속">
-              <option value="0.85">0.85x</option>
-              <option value="1" selected>1.0x</option>
-              <option value="1.2">1.2x</option>
-            </select>
-          </div>
           <button id="btn-cjm-dictation" class="btn btn-outline-sm">📝 퀴즈</button>
           <button id="btn-unified-print" class="btn btn-outline-sm">🖨️ 워크북 인쇄</button>
-          <div class="mask-segmented" role="group" aria-label="암기 가리기">
-            <button class="mask-btn active" data-mask="none">모두 보기</button>
-            <button class="mask-btn" data-mask="hide-huneum">훈·음 가리기</button>
-            <button class="mask-btn" data-mask="hide-hanja">한자 가리기</button>
-          </div>
+          <button id="btn-mask-cycle" type="button" class="btn btn-outline-sm" data-mask="none">👁️ 모두 보기</button>
         </div>
         <div id="cjm-now-playing" class="cjm-now-playing hidden"></div>
       </section>
@@ -240,7 +228,7 @@
       <div class="modal-body">
         <div class="quiz-mode-tabs">
           <button id="qmode-choice" class="qmode-tab active" data-qmode="choice">객관식 퀴즈</button>
-          <button id="qmode-dictation" class="qmode-tab" data-qmode="dictation">✍️ 공책 받아쓰기 (음성 퀴즈)</button>
+          <button id="qmode-dictation" class="qmode-tab" data-qmode="dictation">✍️ 공책 받아쓰기<br><small>(음성 퀴즈)</small></button>
         </div>
 
         <div id="quiz-toolbar-choice" class="quiz-toolbar">
